@@ -73,6 +73,38 @@ class Tests(unittest.TestCase):
                          ["unavailable", "unavailable", "1", "65%"])
         self.assertNotIn("private", str(m.history()))
 
+    def test_monitor(self):
+        with self.assertRaises(ValueError):
+            self.m.monitor(1)
+        with patch("mirror.time.sleep", side_effect=KeyboardInterrupt), patch("builtins.print"):
+            with self.assertRaises(KeyboardInterrupt):
+                self.m.monitor(60)
+        self.assertEqual(len(self.m.incidents()), 1)
+        self.assertNotIn("containers", self.m.snapshot()["latest"]["edge"])
+        self.assertEqual(self.m.scan(True)["edge"]["containers"], "3")
+        self.assertEqual(self.m.incidents()[0]["samples"], 2)
+
+    def test_incident_lifecycle(self):
+        for value in ["89%", "90%", "94%", "unavailable"]:
+            self.m.record("edge", "disk", value)
+        incident, = self.m.incidents()
+        self.assertIsNone(incident["closed"])
+        self.assertEqual(incident["initial"], "90%")
+        self.assertEqual(incident["samples"], 3)
+        self.m.record("edge", "disk", "85%")
+        self.assertIsNotNone(self.m.incidents()[0]["closed"])
+        self.m.record("edge", "disk", "98%")
+        self.assertEqual(len(self.m.incidents()), 2)
+
+    def test_snapshot_outlives_replay(self):
+        self.m.check("checkout", "service")
+        for _ in range(201):
+            self.m.record("edge", "load", "0.30")
+        snapshot = Mirror(root=self.root).snapshot()
+        self.assertEqual(len(snapshot["events"]), 200)
+        self.assertEqual(snapshot["latest"]["checkout"]["service"]["result"], "failed")
+        self.assertEqual(snapshot["incidents"][0]["host"], "checkout")
+
     def test_protocol(self):
         from mcp import ClientSession, StdioServerParameters
         from mcp.client.stdio import stdio_client
@@ -83,7 +115,7 @@ class Tests(unittest.TestCase):
             async with stdio_client(params) as streams, ClientSession(*streams) as client:
                 await client.initialize()
                 names = {t.name for t in (await client.list_tools()).tools}
-                self.assertEqual(names, {"inventory", "diagnose", "request_restart", "timeline", "investigate"})
+                self.assertEqual(names, {"inventory", "incidents", "diagnose", "request_restart", "timeline", "investigate"})
                 result = await client.call_tool("investigate", {"host": "checkout"})
                 self.assertFalse(result.isError)
                 self.assertIn("failed", str(result))

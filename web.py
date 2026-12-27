@@ -23,8 +23,7 @@ def dashboard(engine, port):
             if not self.allowed():
                 return self.send_error(403)
             if self.path == "/state":
-                self.reply(json.dumps(dict(demo=engine.demo, hosts=engine.hosts,
-                                           events=engine.history())).encode())
+                self.reply(json.dumps(engine.snapshot()).encode())
             elif self.path in ("/", "/app.js"):
                 html = self.path == "/"
                 self.reply(Path(__file__).with_name("index.html" if html else "app.js").read_bytes(),

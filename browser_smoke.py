@@ -12,8 +12,10 @@ with tempfile.TemporaryDirectory() as d:
    for label in ['Scan fleet','Request checkout restart','Deny','Request checkout restart','Approve']:
     t.get_by_text(label,exact=True).click()
    t.get_by_text('verified',exact=True).first.wait_for()
+   assert 'Resolved' in t.locator('#issues').inner_text()
    assert t.locator('article b').all_text_contents()==['active']*3
    t.locator('#replay').press('Home')
+   assert t.locator('#incidentPanel').is_hidden()
    assert t.locator('li').count()==0
    t.locator('#replay').press('End')
    t.set_viewport_size({'width':360,'height':760})

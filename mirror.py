@@ -1,5 +1,6 @@
 """Fixed operations for a single trusted local operator."""
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
 import os
@@ -64,13 +65,85 @@ class Mirror:
             db.execute("""CREATE UNIQUE INDEX IF NOT EXISTS decisions ON events(ticket)
                          WHERE task IN ('approved','denied')""")
 
+            db.executescript("""
+                CREATE INDEX IF NOT EXISTS observations ON events(host,task,id);
+                CREATE TABLE IF NOT EXISTS incidents(
+                    id INTEGER PRIMARY KEY, host TEXT, metric TEXT,
+                    opened INTEGER, updated INTEGER, closed INTEGER,
+                    initial TEXT, latest TEXT, samples INTEGER);
+                CREATE UNIQUE INDEX IF NOT EXISTS one_incident
+                    ON incidents(host,metric) WHERE closed IS NULL;
+            """)
+
     def connect(self):
         return sqlite3.connect(self.path, timeout=5)
 
     def record(self, host, task, result, ticket=None):
         with self.connect() as db:
+            now = int(time.time())
             db.execute("INSERT INTO events VALUES(NULL,?,?,?,?,?)",
-                       (int(time.time()), host, task, str(result), ticket))
+                       (now, host, task, str(result), ticket))
+            if task not in ("service", "disk"):
+                return
+            # Missing evidence never resolves an existing incident.
+            if result == "unavailable":
+                db.execute("UPDATE incidents SET updated=?,latest=?,samples=samples+1 "
+                           "WHERE host=? AND metric=? AND closed IS NULL",
+                           (now, result, host, task))
+                return
+            if task == "service" and result not in ("active", "inactive", "failed"):
+                return
+            alert = result != "active" if task == "service" else int(result[:-1]) >= 90
+            if alert:
+                db.execute("""INSERT INTO incidents VALUES(NULL,?,?,?,?,NULL,?,?,1)
+                    ON CONFLICT(host,metric) WHERE closed IS NULL DO UPDATE SET
+                    updated=excluded.updated,latest=excluded.latest,samples=samples+1""",
+                           (host, task, now, now, result, result))
+            else:
+                db.execute("UPDATE incidents SET closed=?,updated=?,latest=?,samples=samples+1 "
+                           "WHERE host=? AND metric=? AND closed IS NULL",
+                           (now, now, result, host, task))
+
+    def incidents(self):
+        with self.connect() as db:
+            db.row_factory = sqlite3.Row
+            return [dict(r) for r in db.execute("""SELECT * FROM incidents
+                    ORDER BY closed IS NULL DESC, updated DESC, id DESC LIMIT 100""")]
+
+    def snapshot(self):
+        with self.connect() as db:
+            db.row_factory = sqlite3.Row
+            db.execute("BEGIN")
+            events = [dict(r) for r in db.execute("SELECT * FROM events ORDER BY id DESC LIMIT 200")]
+            latest = {}
+            for host in self.hosts:
+                latest[host] = {}
+                for metric in ("service", *PROBES):
+                    row = db.execute("SELECT * FROM events WHERE host=? AND task=? "
+                                     "ORDER BY id DESC LIMIT 1", (host, metric)).fetchone()
+                    if row:
+                        latest[host][metric] = dict(row)
+            return dict(demo=self.demo, hosts=self.hosts, events=events, latest=latest,
+                        incidents=[dict(r) for r in db.execute("""SELECT * FROM incidents
+                        ORDER BY closed IS NULL DESC, updated DESC, id DESC LIMIT 100""")])
+
+    def scan(self, containers=False):
+        metrics = ["service", "disk", "load"]
+        if containers:
+            metrics.append("containers")
+
+        def sample(host):
+            return {key: self.check(host, key) for key in metrics}
+
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            return dict(zip(self.hosts, pool.map(sample, self.hosts)))
+
+    def monitor(self, interval, containers=False):
+        if interval < 30:
+            raise ValueError("Minimum delay is 30 seconds")
+        while True:
+            print(json.dumps(self.scan(containers)), flush=True)
+            time.sleep(interval)
 
     def history(self):
         with self.connect() as db:
@@ -179,19 +252,30 @@ def serve(engine):
         """Return the most recent 200 audit events, newest first."""
         return engine.history()
 
+    @app.tool()
+    def incidents() -> list[dict]:
+        """List up to 100 incidents, unresolved first. Missing evidence is not recovery."""
+        return engine.incidents()
+
     app.run()
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("mode", choices=["mcp", "dashboard", "approve", "deny"])
+    parser.add_argument("mode", choices=["monitor", "scan", "mcp", "dashboard", "approve", "deny"])
     parser.add_argument("decision", nargs="*")
     parser.add_argument("--config", type=Path)
     parser.add_argument("--port", type=int, default=8787)
+    parser.add_argument("--interval", type=int, default=60)
+    parser.add_argument("--containers", action="store_true")
     args = parser.parse_args()
     engine = Mirror(args.config)
     if args.mode == "mcp":
         serve(engine)
+    elif args.mode == "scan":
+        print(json.dumps(engine.scan(args.containers)))
+    elif args.mode == "monitor":
+        engine.monitor(args.interval, args.containers)
     elif args.mode == "dashboard":
         from web import dashboard
         dashboard(engine, args.port)

@@ -20,9 +20,27 @@ button{background:#65e1cd;color:#08201f;border:0;padding:12px 18px;border-radius
 nav{margin:20px 0}h2{margin-right:auto;font-size:21px}input{accent-color:#65e1cd;max-width:40vw}
 li{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;border-top:1px solid #223045;padding:13px 0;font:14px monospace;overflow-wrap:anywhere}ol{padding:0}code{color:#65e1cd}
 @media(max-width:600px){li{grid-template-columns:1fr 1fr}article{min-width:100%}}
+#hub{display:flex;justify-content:center;align-items:center;gap:14px;padding:15px;background:#111e30;border:1px solid #284458;border-radius:16px}
+#hub svg{width:52px;height:52px;flex:none}#hub em{color:#8ae2d6;font:13px monospace;overflow-wrap:anywhere}
+#fleet{gap:0;align-items:stretch}article{margin:32px 5px 0;position:relative}
+article:before{content:"";position:absolute;top:-33px;left:50%;width:2px;height:32px;background:linear-gradient(#284458,var(--tone))}
+article.focus{border-color:var(--tone)}article.focus:after{content:"";position:absolute;left:calc(50% - 2px);top:-32px;border-radius:50%;width:6px;height:6px;background:var(--tone);animation:travel 1.7s infinite}
+@keyframes travel{to{transform:translateY(28px);opacity:0}}
+@media(prefers-reduced-motion:reduce){article.focus:after{animation:none}.tower{transition:none}}
+article time{display:block;font:12px monospace;margin-top:14px}#issues{display:grid;gap:8px}
+.issue{background:#142131;border-left:3px solid #ffac73;padding:14px;border-radius:5px;overflow-wrap:anywhere}
+.resolved{border-color:#62e5cb}.issue small{margin:6px 0 0}#issues:empty{display:none}
 </style>
 <header><strong>◈ &nbsp; SSH AI Mirror</strong><span id="mode">Connecting…</span></header>
 <h1>Infrastructure</h1><p id="intro"></p>
+<div id="hub">
+<svg viewBox="0 0 64 64" aria-hidden="true">
+<path fill="#5ee0c6" d="M3 4 23 16 32 13 41 16 61 4 56 33 32 61 8 33Z"/>
+<path fill="#286475" d="M3 4 32 34 61 4 44 38 32 61 20 38Z"/>
+<path fill="#b3fff1" d="M8 33 25 39 32 55 39 39 56 33 32 61Z"/>
+<path fill="#081522" d="M12 25 26 30 26 35 18 33ZM52 25 38 30 38 35 46 33ZM26 46H38L32 53Z"/>
+</svg><div><small>SSH AI MIRROR · LAST OBSERVATION</small><em id="route">Waiting for a scan</em></div></div>
 <section id="fleet"></section><nav id="actions"></nav>
+<div id="incidentPanel"><h2>Incidents</h2><div id="issues"></div></div>
 <section><h2>Activity</h2><label for="replay" id="status">Live</label><input id="replay" type="range" min="0" max="0" value="0"></section>
 <ol id="events"></ol><script src="app.js"></script></html>

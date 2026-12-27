@@ -40,7 +40,7 @@ Use absolute paths in your MCP client configuration. The example runs the simula
 }
 ```
 
-Ask the assistant to investigate checkout, compare it with edge, and request a restart if checkout has failed. Keep the dashboard running under the same local account. The dashboard refreshes the event history every 1.5 seconds. It shows observations from tool calls and does not poll servers independently.
+Ask the assistant to investigate checkout, compare it with edge, and request a restart if checkout has failed. Keep the dashboard running under the same local account. The dashboard refreshes the event history every 1.5 seconds. It displays observations from tool calls and optional monitor processes.
 
 | Tool | Output |
 |---|---|
@@ -49,6 +49,7 @@ Ask the assistant to investigate checkout, compare it with edge, and request a r
 | diagnose | One metric, including optional running Docker count |
 | request_restart | A five-minute review ticket for an inactive or failed unit |
 | timeline | Latest 200 events with timestamps and ticket IDs |
+| incidents | Open and resolved service and disk incidents |
 
 ## Observe a staging host
 
@@ -77,3 +78,28 @@ The tool consumes each ticket once, checks the unit again, and cancels if it has
 Run `python -m unittest -v` after installing requirements. For the browser smoke test install Playwright and Chromium with `python -m pip install playwright && python -m playwright install chromium`, then run `python browser_smoke.py`.
 
 See [security boundaries](SECURITY.md). Planned work includes authenticated multi-user review, persistent host snapshots, application readiness probes, deployment comparisons, container lifecycle controls and Kubernetes support. Contributions should include tests and synthetic examples only.
+
+## Continuous monitoring
+
+Run these in separate terminals with the same account, configuration and MIRROR_HOME. Omit both config arguments for a simulation.
+
+```sh
+python mirror.py dashboard --config hosts.json
+python mirror.py monitor --config hosts.json --interval 60
+```
+
+For a single pass run `python mirror.py scan --config hosts.json`. Add `--containers` to include Docker counts. The monitor scans up to four hosts concurrently. Each host receives three sequential SSH diagnostics per cycle, plus one for optional Docker counts. The delay starts after the entire fleet finishes, with a minimum of 30 seconds. Use one monitor per configuration. Stop with Ctrl+C. No recovery requests or changes are initiated by monitoring.
+
+### Reading the map
+
+The wolf marks the observer. The highlighted link identifies the last diagnostic, not live network traffic. Each rack shows the latest available readings and service observation time. A stopped monitor leaves those readings in place. Check timestamps before acting. The map shows configured hosts, not discovered network dependencies.
+
+### Incident rules
+
+- A failed or inactive systemd unit opens a service incident. Active closes it.
+- Root disk utilization at or above 90% opens a disk incident. A reading below 90% closes it.
+- Unavailable observations do not open or close incidents. Look for unavailable values separately. Load and container counts are informational.
+- Repeated observations update the open incident. The dashboard and MCP incidents tool return up to 100 entries, open first. Tracking begins with new observations after upgrade.
+- Replay uses only the 200 displayed events and hides the live incident panel. Sliding back to live restores the latest stored readings even for quiet hosts.
+
+The local SQLite database grows with every observation. Plan storage and archive offline before long monitoring sessions. The preview does not send alerts or enforce retention.

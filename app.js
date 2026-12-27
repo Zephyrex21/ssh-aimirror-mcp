@@ -23,9 +23,27 @@ function draw() {
   el('mode').textContent = demo ? '●  Simulation' : '●  SSH · observation only'
   el('intro').textContent = demo ? 'Scan three simulated hosts. Review the checkout failure, then approve or deny a recovery.' :
     'Latest observations from MCP calls. Run investigate to refresh a host.'
+  const recent = rows.find(e=>['service','disk','load','containers'].includes(e.task))
+  el('route').textContent = recent ? recent.host+' / '+recent.task+' · '+recent.result : 'Waiting for a scan'
+  el('incidentPanel').hidden = !!frozen
+  const issues = el('issues')
+  issues.replaceChildren()
+  if (!frozen) {
+    if (!data.incidents.length) issues.textContent = 'No recorded incidents'
+    for (const item of data.incidents) {
+      const box = document.createElement('div')
+      box.className = 'issue' + (item.closed ? ' resolved' : '')
+      box.textContent = (item.closed ? 'Resolved' : 'Open')+' · '+item.host+' / '+item.metric+' · '+item.initial+' → '+item.latest
+      const details = document.createElement('small')
+      details.textContent = 'Opened '+new Date(item.opened*1000).toLocaleString()+' · '+item.samples+' observations · '+(item.closed ? 'Closed ' : 'Updated ')+new Date(item.updated*1000).toLocaleString()
+      box.append(details)
+      issues.append(box)
+    }
+  }
   el('fleet').replaceChildren()
   for (const host of Object.keys(hosts)) {
-    const value = key => rows.find(e => e.host === host && e.task === key)?.result || '—'
+    const observation = key => frozen ? rows.find(e=>e.host===host && e.task===key) : data.latest[host][key]
+    const value = key => observation(key)?.result || '—'
     const state = value('service')
     const card = document.createElement('article')
     card.style.setProperty('--tone', state === 'active' ? '#62e5cb' : state === '—' ? '#91adce' : '#ffac73')
@@ -38,6 +56,11 @@ function draw() {
       metric.append(value(key))
       card.querySelector('footer').append(metric)
     }
+    if (recent?.host===host) card.className = 'focus'
+    const stamp = document.createElement('time')
+    const at = observation('service')?.at
+    stamp.textContent = at ? 'Service · '+new Date(at*1000).toLocaleString() : 'Service not checked'
+    card.append(stamp)
     el('fleet').append(card)
   }
   el('actions').replaceChildren()
@@ -49,7 +72,7 @@ function draw() {
       el('actions').append('Restart checkout · shop.service?')
       button('Approve','approve/'+pending.ticket)
       button('Deny','deny/'+pending.ticket)
-    } else if (rows.find(e=>e.host==='checkout' && e.task==='service')?.result==='failed') {
+    } else if (data.latest.checkout.service?.result==='failed') {
       button('Request checkout restart','request')
     }
   }
