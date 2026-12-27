@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SSH AI Mirror · Operations</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;max-width:1120px;padding:4vw;color:#e6eef9;background:#080e19;font:15px system-ui}
+header,section,nav{display:flex;align-items:center;gap:14px;flex-wrap:wrap}header{border-bottom:1px solid #273344;padding-bottom:20px;font-size:19px}header span{margin-left:auto;color:#63dfce}
+h1{letter-spacing:-.05em;font-size:clamp(32px,5vw,54px);margin:36px 0 6px}
+p,small,time{color:#9fb2cb}p{margin:0 0 24px;line-height:1.6}
+article{flex:1;min-width:238px;border:1px solid #273747;border-radius:18px;padding:22px;background:radial-gradient(ellipse at 50% 38%,#203345,#101a29 62%);overflow-wrap:anywhere}
+article b{float:right;color:var(--tone)}strong{font-size:18px}
+.rack{perspective:600px;height:165px;display:grid;place-content:center}
+.tower{position:relative;transform:rotateX(-22deg) rotateY(36deg);transform-style:preserve-3d;width:100px;height:100px;transition:transform .45s}
+article:hover .tower{transform:rotateX(-15deg) rotateY(53deg)}
+i{position:absolute;inset:0;background:repeating-linear-gradient(#374f6e 0 2px,#19293d 2px 24px,#080e19 24px 25px);border:1px solid #6081a4;transform:translateZ(50px)}
+i:first-child:after{content:"";position:absolute;inset:8px 10px 0 78px;background:repeating-linear-gradient(var(--tone) 0 6px,transparent 6px 25px);filter:drop-shadow(0 0 5px var(--tone))}
+i:nth-child(2){transform:rotateY(-90deg) translateZ(50px);filter:brightness(.65)}
+i:last-child{transform:rotateX(90deg) translateZ(50px);background:#354f6b;border:3px solid var(--tone)}
+footer{display:flex;justify-content:space-between}small{display:block;margin-bottom:4px}
+button{background:#65e1cd;color:#08201f;border:0;padding:12px 18px;border-radius:8px;font-weight:700;cursor:pointer}button+button{background:#23354e;color:white}
+nav{margin:20px 0}h2{margin-right:auto;font-size:21px}input{accent-color:#65e1cd;max-width:40vw}
+li{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;border-top:1px solid #223045;padding:13px 0;font:14px monospace;overflow-wrap:anywhere}ol{padding:0}code{color:#65e1cd}
+@media(max-width:600px){li{grid-template-columns:1fr 1fr}article{min-width:100%}}
+</style>
+<header><strong>◈ &nbsp; SSH AI Mirror</strong><span id="mode">Connecting…</span></header>
+<h1>Infrastructure</h1><p id="intro"></p>
+<section id="fleet"></section><nav id="actions"></nav>
+<section><h2>Activity</h2><label for="replay" id="status">Live</label><input id="replay" type="range" min="0" max="0" value="0"></section>
+<ol id="events"></ol><script src="app.js"></script></html>

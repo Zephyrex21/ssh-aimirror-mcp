@@ -1,0 +1,201 @@
+"""Fixed operations for a single trusted local operator."""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import secrets
+import sqlite3
+import subprocess
+import time
+
+DEMO = {"edge": 34, "checkout": 72, "ledger": 49}
+STATE = Path(os.getenv("MIRROR_HOME", Path.home() / ".ssh-mirror"))
+NAME = r"[A-Za-z0-9][A-Za-z0-9_.-]{0,62}"
+PROBES = {
+    "disk": "LC_ALL=C df -P / | awk 'NR==2 {print $5}'",
+    "load": "cut -d ' ' -f1 /proc/loadavg",
+    "containers": "docker ps --format '{{.ID}}' && echo END",
+}
+
+
+def ssh(alias, command):
+    args = ["ssh", "-nT", "-oBatchMode=yes", "-oStrictHostKeyChecking=yes",
+            "-oClearAllForwardings=yes", "-oForwardAgent=no", "-oConnectTimeout=5",
+            "--", alias, command]
+    # Drain a bounded result and never relay arbitrary remote text.
+    with subprocess.Popen(args, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL) as proc:
+        import threading
+        timer = threading.Timer(12, proc.kill)
+        timer.start()
+        try:
+            data = proc.stdout.read(8193)
+            if len(data) > 8192:
+                proc.kill()
+                raise ValueError("Result too large")
+            if proc.wait() != 0:
+                raise ValueError("SSH operation failed or timed out")
+            return data.decode("ascii").strip()
+        finally:
+            timer.cancel()
+
+
+class Mirror:
+    def __init__(self, config=None, root=STATE):
+        self.demo = config is None
+        self.hosts = ({h: {"service": "shop.service", "restart": True} for h in DEMO}
+                      if self.demo else json.loads(Path(config).read_text()))
+        if not isinstance(self.hosts, dict) or not self.hosts:
+            raise ValueError("Expected a host map")
+        for host, spec in self.hosts.items():
+            if (not re.fullmatch(NAME, host) or not isinstance(spec, dict)
+                    or set(spec) - {"service", "restart"}
+                    or not re.fullmatch(NAME + r"\.service", spec.get("service", ""))
+                    or type(spec.get("restart", False)) is not bool):
+                raise ValueError("Invalid host policy")
+        identity = json.dumps([self.demo, self.hosts], sort_keys=True)
+        root.mkdir(mode=0o700, parents=True, exist_ok=True)
+        self.path = root / (hashlib.sha256(identity.encode()).hexdigest() + ".db")
+        with self.connect() as db:
+            db.execute("""CREATE TABLE IF NOT EXISTS events(
+                id INTEGER PRIMARY KEY, at INTEGER, host TEXT, task TEXT,
+                result TEXT, ticket TEXT)""")
+            db.execute("""CREATE UNIQUE INDEX IF NOT EXISTS decisions ON events(ticket)
+                         WHERE task IN ('approved','denied')""")
+
+    def connect(self):
+        return sqlite3.connect(self.path, timeout=5)
+
+    def record(self, host, task, result, ticket=None):
+        with self.connect() as db:
+            db.execute("INSERT INTO events VALUES(NULL,?,?,?,?,?)",
+                       (int(time.time()), host, task, str(result), ticket))
+
+    def history(self):
+        with self.connect() as db:
+            db.row_factory = sqlite3.Row
+            return [dict(row) for row in db.execute("SELECT * FROM events ORDER BY id DESC LIMIT 200")]
+
+    def probe(self, host, task):
+        service = self.hosts[host]["service"]
+        if self.demo:
+            if task == "service":
+                with self.connect() as db:
+                    fixed = db.execute("SELECT 1 FROM events WHERE host=? AND task='verified'", (host,)).fetchone()
+                return "failed" if host == "checkout" and not fixed else "active"
+            return {"disk": f"{DEMO[host]}%", "load": "0.42", "containers": "3"}[task]
+        cmd = (f"systemctl show --property=ActiveState --value {service}"
+               if task == "service" else PROBES[task])
+        value = ssh(host, cmd)
+        if task == "containers":
+            lines = value.splitlines()
+            if lines and lines[-1] == "END" and all(re.fullmatch("[a-f0-9]{12}", x) for x in lines[:-1]):
+                return str(len(lines)-1)
+        elif re.fullmatch({"disk": r"[0-9]{1,3}%", "load": r"[0-9]{1,6}\.[0-9]{2}",
+                           "service": "active|inactive|failed|activating|deactivating|reloading"}[task], value):
+            return value
+        raise ValueError("Unexpected response")
+
+    def check(self, host, task):
+        if host not in self.hosts or task not in [*PROBES, "service"]:
+            raise ValueError("Unknown host or diagnostic")
+        self.record(host, "checking", task)
+        try:
+            result = self.probe(host, task)
+        except (ValueError, OSError):
+            result = "unavailable"
+        self.record(host, task, result)
+        return result
+
+    def request(self, host):
+        if host not in self.hosts or not self.hosts[host].get("restart", False):
+            raise ValueError("Restart disabled")
+        if self.check(host, "service") not in ("failed", "inactive"):
+            raise ValueError("Only failed or inactive units qualify")
+        ticket = secrets.token_hex(12)
+        self.record(host, "requested", self.hosts[host]["service"], ticket)
+        return ticket
+
+    def decide(self, ticket, host, service, approve):
+        # The unique index consumes a ticket before any remote side effect.
+        with self.connect() as db:
+            row = db.execute("SELECT at,host,result FROM events WHERE task='requested' AND ticket=?",
+                             (ticket,)).fetchone()
+        if (not row or row[1:] != (host, service) or not 0 <= time.time()-row[0] < 300
+                or self.hosts.get(host, {}).get("restart") is not True
+                or service != self.hosts[host]["service"]):
+            raise ValueError("Invalid or expired request")
+        try:
+            self.record(host, "approved" if approve else "denied", service, ticket)
+        except sqlite3.IntegrityError:
+            raise ValueError("Already decided") from None
+        if not approve:
+            return "denied"
+        if self.check(host, "service") not in ("failed", "inactive"):
+            self.record(host, "cancelled", service, ticket)
+            return "cancelled"
+        if not self.demo:
+            try:
+                ssh(host, f"systemctl --no-ask-password restart {service}")
+            except (OSError, ValueError):
+                self.record(host, "unknown", service, ticket)
+                return "unknown"
+        state = "active" if self.demo else self.check(host, "service")
+        outcome = "verified" if state == "active" else "unverified"
+        self.record(host, outcome, state, ticket)
+        if self.demo:
+            self.check(host, "service")
+        return outcome
+
+
+def serve(engine):
+    from mcp.server.fastmcp import FastMCP
+    from typing import Literal
+    app = FastMCP("SSH AI Mirror")
+
+    @app.tool()
+    def inventory() -> dict:
+        """List configured host aliases, units and policy."""
+        return {"demo": engine.demo, "hosts": engine.hosts}
+
+    @app.tool()
+    def diagnose(host: str, metric: Literal["disk", "load", "containers", "service"]) -> str:
+        """Read root disk use, one-minute load, running Docker count or systemd state."""
+        return engine.check(host, metric)
+
+    @app.tool()
+    def investigate(host: str) -> dict:
+        """Collect service and resource evidence for an incident."""
+        return {k: engine.check(host, k) for k in ("service", "disk", "load")}
+
+    @app.tool()
+    def request_restart(host: str) -> str:
+        """Queue a five-minute request for operator review. Does not execute."""
+        return engine.request(host)
+
+    @app.tool()
+    def timeline() -> list[dict]:
+        """Return the most recent 200 audit events, newest first."""
+        return engine.history()
+
+    app.run()
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("mode", choices=["mcp", "dashboard", "approve", "deny"])
+    parser.add_argument("decision", nargs="*")
+    parser.add_argument("--config", type=Path)
+    parser.add_argument("--port", type=int, default=8787)
+    args = parser.parse_args()
+    engine = Mirror(args.config)
+    if args.mode == "mcp":
+        serve(engine)
+    elif args.mode == "dashboard":
+        from web import dashboard
+        dashboard(engine, args.port)
+    else:
+        if len(args.decision) != 3:
+            parser.error("Expected TICKET HOST UNIT")
+        print(engine.decide(*args.decision, approve=args.mode == "approve"))

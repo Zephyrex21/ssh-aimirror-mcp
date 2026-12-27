@@ -1,0 +1,23 @@
+from playwright.sync_api import sync_playwright
+import os, sys, subprocess, tempfile
+with tempfile.TemporaryDirectory() as d:
+ p=subprocess.Popen([sys.executable,'mirror.py','dashboard'],env=dict(os.environ,MIRROR_HOME=d))
+ try:
+  with sync_playwright() as w:
+   b=w.chromium.launch()
+   t=b.new_page()
+   t.set_default_timeout(4000)
+   t.on('pageerror',lambda e:print(e))
+   t.goto('http://127.0.0.1:8787')
+   for label in ['Scan fleet','Request checkout restart','Deny','Request checkout restart','Approve']:
+    t.get_by_text(label,exact=True).click()
+   t.get_by_text('verified',exact=True).first.wait_for()
+   assert t.locator('article b').all_text_contents()==['active']*3
+   t.locator('#replay').press('Home')
+   assert t.locator('li').count()==0
+   t.locator('#replay').press('End')
+   t.set_viewport_size({'width':360,'height':760})
+   assert t.evaluate('document.body.scrollWidth<=innerWidth')
+   print('UI passed')
+ finally:
+  p.terminate();p.wait()
