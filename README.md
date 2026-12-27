@@ -51,6 +51,8 @@ Ask the assistant to investigate checkout, compare it with edge, and request a r
 | timeline | Latest 200 events with timestamps and ticket IDs |
 | incidents | Open and resolved service and disk incidents |
 | verify_deployment | Compare one configured Docker container and expected image ID |
+| request_container_start | Request operator review for one exited, image-matched container |
+| check_rollout | Compare desired, updated, ready and available Kubernetes replicas |
 
 ## Observe a staging host
 
@@ -122,3 +124,30 @@ Only use this with an existing, approved read-only Docker access path. Add both 
 Call verify_deployment or run a scan with --containers. A configured host gets one additional inspection per scan. The check compares the exact container name and image ID and reports whether the container is running. Only the verdict goes into history. A match does not establish application readiness. An image mismatch requires separate investigation. Restarting a service does not update its image. The demo deliberately keeps a checkout image mismatch visible after service recovery.
 
 Changing the expected image or another policy field starts a new history for that configuration. Archive previous observations before switching. No images are pulled and no rollback is performed.
+
+## Investigate a release
+
+Call investigate with one host alias. It reads systemd, disk and load, then checks any configured Docker image and Kubernetes rollout. Findings are deterministic investigation leads. They cannot establish root cause or attribute an outage to a release. These checks do not initiate recovery.
+
+For Kubernetes, add a kubernetes object to the host record. Each value must be a lowercase DNS label of up to 63 characters.
+
+```json
+{"kubernetes":{"context":"staging","namespace":"shop","deployment":"checkout"}}
+```
+
+The remote account needs kubectl with a trusted context and get permission on that deployment. The tool reads counts and generations only. Ready requires the controller to have observed the desired generation and all four counts to equal the desired replica count. Zero desired replicas have a separate state. Pending can reflect ordinary rollout progress. The monitor does not poll Kubernetes automatically.
+
+## Reviewed Docker start (experimental)
+
+Disabled by default. Use a disposable staging host with restricted access. In the Docker example, add `"allow_start": true` only for an operator-reviewed container. Restart the MCP server and dashboard with the updated configuration.
+
+1. Call request_container_start with the host alias. The tool verifies the name, expected image and exited state, and queues a five-minute request.
+2. Independently verify the host, full ID, image, entrypoint, mounts, environment and reason for exit. The dashboard activity shows the ticket and full ID. Deny if any detail is uncertain.
+3. In a separate trusted terminal use one of the following commands.
+
+```sh
+python mirror.py deny-start TICKET HOST CONTAINER_ID --config hosts.json
+python mirror.py approve-start TICKET HOST CONTAINER_ID --config hosts.json
+```
+
+Approval consumes the ticket and checks the target again before starting by full ID. Replaced containers, unexpected images and changed state cancel the attempt. A verified result means that the same container was observed running immediately afterward. Check application health separately. For unknown outcomes inspect the host before any further request. No image pull, container recreation, stop or rollback is performed.

@@ -43,6 +43,15 @@ def ssh(alias, command):
             timer.cancel()
 
 
+def valid_target(target):
+    """Explicit remote kubectl context, namespace and deployment."""
+    return (isinstance(target, dict)
+            and set(target) == {"context", "namespace", "deployment"}
+            and all(isinstance(value, str) and re.fullmatch(
+                r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?", value)
+                    for value in target.values()))
+
+
 class Mirror:
     def __init__(self, config=None, root=STATE):
         self.demo = config is None
@@ -52,7 +61,11 @@ class Mirror:
             raise ValueError("Expected a host map")
         for host, spec in self.hosts.items():
             if (not re.fullmatch(NAME, host) or not isinstance(spec, dict)
-                    or set(spec) - {"service", "restart", "container", "expected_image"}
+                    or set(spec) - {"service", "restart", "container", "expected_image",
+                                       "allow_start", "kubernetes"}
+                    or type(spec.get("allow_start", False)) is not bool
+                    or (spec.get("allow_start") and "container" not in spec)
+                    or ("kubernetes" in spec and not valid_target(spec["kubernetes"]))
                     or ("container" in spec) != ("expected_image" in spec)
                     or ("container" in spec and (
                         not re.fullmatch(NAME, spec["container"])
@@ -123,7 +136,7 @@ class Mirror:
             latest = {}
             for host in self.hosts:
                 latest[host] = {}
-                for metric in ("service", *PROBES, "deployment"):
+                for metric in ("service", *PROBES, "deployment", "rollout"):
                     row = db.execute("SELECT * FROM events WHERE host=? AND task=? "
                                      "ORDER BY id DESC LIMIT 1", (host, metric)).fetchone()
                     if row:
@@ -216,6 +229,109 @@ class Mirror:
         self.record(host, "deployment", status)
         return dict(container=name, expected=expected, observed=image, state=state, status=status)
 
+    def rollout(self, host):
+        target = self.hosts.get(host, {}).get("kubernetes")
+        if not target or self.demo:
+            raise ValueError("No Kubernetes target")
+        fields = ("metadata.generation", "status.observedGeneration", "spec.replicas",
+                  "status.updatedReplicas", "status.readyReplicas", "status.availableReplicas",
+                  "status.replicas")
+        template = "|".join("{." + field + "}" for field in fields)
+        cmd = (f"kubectl --request-timeout=6s --context={target['context']} "
+               f"--namespace={target['namespace']} get deployment {target['deployment']} "
+               f"-o jsonpath='{template}'")
+        self.record(host, "checking", "rollout")
+        try:
+            parts = ssh(host, cmd).split("|")
+            if (len(parts) != 7 or not parts[0] or not parts[2]
+                    or any(not re.fullmatch("[0-9]{0,18}", part) for part in parts)):
+                raise ValueError("Invalid replica counts")
+            generation, seen, desired, updated, ready, available, total = [
+                int(n or 0) for n in parts]
+            if seen != generation or not desired == updated == ready == available == total:
+                status = "pending"
+            else:
+                status = "ready" if desired else "scaled to zero"
+            result = dict(status=status, desired=desired, ready=ready, available=available,
+                          updated=updated, total=total, observed=seen, generation=generation)
+        except (OSError, ValueError):
+            result = {"status": "unavailable"}
+        self.record(host, "rollout", result["status"])
+        return result
+
+    def investigate(self, host):
+        readings = {key: self.check(host, key) for key in ("service", "disk", "load")}
+        spec = self.hosts[host]
+        if "container" in spec:
+            readings["deployment"] = self.deployment(host)["status"]
+        if "kubernetes" in spec:
+            readings["rollout"] = self.rollout(host)["status"]
+        findings = []
+        if readings["service"] in ("failed", "inactive"):
+            findings.append("Service down. Check the unit failure reason before recovery.")
+        if readings["disk"] != "unavailable" and int(readings["disk"][:-1]) >= 90:
+            findings.append("Root disk at least 90% used. Check storage pressure and write failures.")
+        if readings.get("deployment") == "mismatch":
+            findings.append("Image drift. Compare the running image with the approved release.")
+        if readings.get("deployment") == "not running":
+            findings.append("Container stopped. Check its exit reason and release identity.")
+        if readings.get("rollout") == "pending":
+            findings.append("Rollout incomplete. Review replica availability and generation.")
+        missing = [key for key, value in readings.items() if value == "unavailable"]
+        if missing:
+            findings.append("Missing evidence: " + ", ".join(missing))
+        return dict(**readings, findings=findings)
+
+    def start_target(self, host):
+        spec = self.hosts.get(host, {})
+        if self.demo or not spec.get("allow_start"):
+            raise ValueError("Starting containers is disabled")
+        name = spec["container"]
+        cmd = "docker container inspect --format '{{.Name}} {{.Id}} {{.Image}} {{.State.Status}}' " + name
+        raw = ssh(host, cmd)
+        match = re.fullmatch("/" + re.escape(name) + r" ([0-9a-f]{64}) "
+                             + re.escape(spec["expected_image"]) + " (exited|running)", raw)
+        if not match:
+            raise ValueError("Unexpected container, image or status")
+        return match.groups()
+
+    def request_start(self, host):
+        self.record(host if host in self.hosts else "unknown", "checking", "start eligibility")
+        ident, state = self.start_target(host)
+        if state != "exited":
+            raise ValueError("Only exited containers qualify")
+        ticket = secrets.token_hex(12)
+        self.record(host, "start requested", ident, ticket)
+        return dict(ticket=ticket, host=host, container=self.hosts[host]["container"],
+                    container_id=ident, image=self.hosts[host]["expected_image"])
+
+    def decide_start(self, ticket, host, ident, approve):
+        with self.connect() as db:
+            row = db.execute("SELECT at,host,result FROM events WHERE task='start requested' AND ticket=?",
+                             (ticket,)).fetchone()
+        if (not row or row[1:] != (host, ident) or not 0 <= time.time()-row[0] < 300
+                or not self.hosts.get(host, {}).get("allow_start") or self.demo
+                or not re.fullmatch("[a-f0-9]{64}", ident)):
+            raise ValueError("Invalid or expired start request")
+        try:
+            self.record(host, "approved" if approve else "denied", ident, ticket)
+        except sqlite3.IntegrityError:
+            raise ValueError("Already decided") from None
+        if not approve:
+            return "denied"
+        outcome = "cancelled"
+        try:
+            if self.start_target(host) == (ident, "exited"):
+                outcome = "unknown"
+                self.record(host, "starting", ident, ticket)
+                ssh(host, "docker container start " + ident)
+                outcome = "verified" if self.start_target(host) == (ident, "running") else "unverified"
+        except (OSError, ValueError):
+            # Failure after dispatch leaves the remote outcome unknown.
+            pass
+        self.record(host, outcome, ident, ticket)
+        return outcome
+
     def request(self, host):
         if host not in self.hosts or not self.hosts[host].get("restart", False):
             raise ValueError("Restart disabled")
@@ -275,7 +391,17 @@ def serve(engine):
     @app.tool()
     def investigate(host: str) -> dict:
         """Collect service and resource evidence for an incident."""
-        return {k: engine.check(host, k) for k in ("service", "disk", "load")}
+        return engine.investigate(host)
+
+    @app.tool()
+    def check_rollout(host: str) -> dict:
+        """Read replica convergence for one configured Kubernetes deployment."""
+        return engine.rollout(host)
+
+    @app.tool()
+    def request_container_start(host: str) -> dict:
+        """Queue an exited container for review. Does not start it."""
+        return engine.request_start(host)
 
     @app.tool()
     def verify_deployment(host: str) -> dict:
@@ -302,7 +428,7 @@ def serve(engine):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("mode", choices=["monitor", "scan", "mcp", "dashboard", "approve", "deny"])
+    parser.add_argument("mode", choices=["approve-start", "deny-start", "monitor", "scan", "mcp", "dashboard", "approve", "deny"])
     parser.add_argument("decision", nargs="*")
     parser.add_argument("--config", type=Path)
     parser.add_argument("--port", type=int, default=8787)
@@ -321,5 +447,8 @@ if __name__ == "__main__":
         dashboard(engine, args.port)
     else:
         if len(args.decision) != 3:
-            parser.error("Expected TICKET HOST UNIT")
-        print(engine.decide(*args.decision, approve=args.mode == "approve"))
+            parser.error("Expected TICKET HOST and UNIT or CONTAINER_ID")
+        if args.mode.endswith("-start"):
+            print(engine.decide_start(*args.decision, approve=args.mode == "approve-start"))
+        else:
+            print(engine.decide(*args.decision, approve=args.mode == "approve"))
