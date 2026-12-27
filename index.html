@@ -49,6 +49,16 @@ article{cursor:pointer}article.selected{outline:2px solid #86b9ff;outline-offset
 .spatial .rack{height:132px}
 #angle{max-width:120px;vertical-align:middle;accent-color:#65e1cd}
 @media(max-width:480px){#fleet.spatial{grid-template-columns:1fr}}
+#topology{border:1px solid #2c405b;border-radius:16px;padding:18px;margin:20px 0;background:#0d1828}
+#topology h2{margin:0 0 6px}#topology p{margin:4px 0 16px}
+#graph{display:grid;grid-template-columns:minmax(0,1fr) 32px minmax(0,1fr) 32px minmax(0,1fr);align-items:center}
+#graph button{display:block;width:100%;color:#daeafc;background:#162840;text-align:left;overflow-wrap:anywhere;margin:6px 0;border:1px solid #354967}
+#graph button[aria-pressed=true]{border-color:#64dfca;background:#103337}
+#graph button small{margin:6px 0 0;font-weight:400}
+#graph button.warn small{color:#ffad78}#graph button.good small{color:#6be8ce}
+#graph span{text-align:center;font-size:22px;color:#6be8ce}#graph label{color:#abbdd3;font-size:13px}
+#trace{margin-top:14px;overflow-wrap:anywhere;color:#acbfd9}
+@media(max-width:620px){#graph{grid-template-columns:minmax(0,1fr)}#graph span{transform:rotate(90deg)}}
 </style>
 <header><strong>◈ &nbsp; SSH AI Mirror</strong><span id="mode">Connecting…</span></header>
 <h1>Infrastructure</h1><p id="intro"></p>
@@ -65,6 +75,9 @@ article{cursor:pointer}article.selected{outline:2px solid #86b9ff;outline-offset
 <path fill="#b3fff1" d="M8 33 25 39 32 55 39 39 56 33 32 61Z"/>
 <path fill="#081522" d="M12 25 26 30 26 35 18 33ZM52 25 38 30 38 35 46 33ZM26 46H38L32 53Z"/>
 </svg><div><small>SSH AI MIRROR · LAST OBSERVATION</small><em id="route">Waiting for a scan</em></div></div>
+<div id="topology" hidden>
+<h2>Dependency map</h2><p>Arrows point from each caller to the service it uses. Select a host to follow its connections.</p>
+<div id="graph"></div><div id="trace" aria-live="polite"></div></div>
 <section id="fleet"></section><nav id="actions"></nav>
 <div id="detail" hidden><button id="close" style="float:right">Close</button><h2 id="alias"></h2>
 <p id="unit"></p><div id="metrics"></div><p id="note"></p></div>

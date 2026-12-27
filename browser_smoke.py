@@ -20,7 +20,12 @@ with tempfile.TemporaryDirectory() as d:
    t.locator('#angle').press('ArrowRight')
    t.get_by_role('button',name='Inspect checkout').click()
    assert t.locator('#alias').inner_text() == 'checkout'
-   for label in ['Scan fleet','Request checkout restart','Deny','Request checkout restart','Approve']:
+   t.get_by_text('Scan fleet',exact=True).click()
+   t.locator('#graph [data-node=edge]').click()
+   assert 'dependencies · checkout' in t.locator('#trace').inner_text()
+   t.locator('#graph [data-node=checkout]').click()
+   assert 'fails · edge' in t.locator('#trace').inner_text()
+   for label in ['Request checkout restart','Deny','Request checkout restart','Approve']:
     t.get_by_text(label,exact=True).click()
    t.get_by_text('verified',exact=True).first.wait_for()
    assert t.evaluate('window.alertLog') == ['Demo · Incident opened', 'Demo · Incident resolved']
@@ -31,6 +36,7 @@ with tempfile.TemporaryDirectory() as d:
    assert t.locator('article b').all_text_contents()==['active']*3
    t.locator('#replay').press('Home')
    assert t.locator('#incidentPanel').is_hidden()
+   assert 'unobserved' in t.locator('#graph').inner_text()
    assert t.locator('li').count()==0
    t.locator('#replay').press('End')
    t.set_viewport_size({'width':360,'height':760})

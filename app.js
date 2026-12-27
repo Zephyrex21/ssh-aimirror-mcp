@@ -68,6 +68,74 @@ function button(title, path) {
   }
   el('actions').append(b)
 }
+function topology(hosts, rows) {
+  const names = Object.keys(hosts)
+  const forward = new Map(names.map(h=>[h,hosts[h].depends_on || []]))
+  const reverse = new Map(names.map(h=>[h,[]]))
+  for (const [h,deps] of forward) for (const d of deps) reverse.get(d).push(h)
+  const root = selected || names.find(h=>forward.get(h).length && reverse.get(h).length) ||
+    names.find(h=>forward.get(h).length)
+  el('topology').hidden = !names.some(h=>forward.get(h).length)
+  if (el('topology').hidden) return
+  const graph = el('graph')
+  const focus = graph.contains(document.activeElement) ? document.activeElement.dataset.node : null
+  graph.replaceChildren()
+  const observation = h => frozen ? rows.find(e=>e.host===h && e.task==='service') : data.latest[h].service
+  const now = frozen ? rows[0]?.at : Math.floor(Date.now()/1000)
+  function status(h) {
+    const row = observation(h)
+    if (!row) return 'unobserved'
+    const age = now - row.at
+    return age>180 || age<0 ? 'stale · '+row.result : row.result
+  }
+  function group(title, nodes, center=false) {
+    const box = document.createElement('div')
+    const label = document.createElement('label')
+    label.textContent = title
+    box.append(label)
+    if (!nodes.length) box.append(' · none')
+    for (const h of nodes) {
+      const b = document.createElement('button')
+      b.textContent = h
+      b.dataset.node = h
+      b.setAttribute('aria-pressed', String(center))
+      const state = status(h)
+      b.className = state==='active' ? 'good' : ['failed','inactive'].includes(state) ? 'warn' : ''
+      const sub = document.createElement('small')
+      sub.textContent = state
+      b.append(sub)
+      b.onclick = () => {
+        selected = h
+        draw()
+        graph.querySelector('[aria-pressed=true]').focus({preventScroll:true})
+      }
+      box.append(b)
+    }
+    graph.append(box)
+  }
+  function arrow(visible) {
+    const span = document.createElement('span')
+    span.textContent = visible ? '→' : ''
+    graph.append(span)
+  }
+  group('Direct callers',reverse.get(root))
+  arrow(reverse.get(root).length)
+  group('Selected service',[root],true)
+  arrow(forward.get(root).length)
+  group('Direct dependencies',forward.get(root))
+  if (focus) [...graph.querySelectorAll('button')].find(b=>b.dataset.node===focus)?.focus({preventScroll:true})
+  function reach(edges) {
+    const queue = [root], seen = new Set(queue)
+    for (const h of queue) for (const next of edges.get(h)) {
+      if (!seen.has(next)) { seen.add(next); queue.push(next) }
+    }
+    return queue.slice(1)
+  }
+  const failing = reach(forward).filter(h=>['failed','inactive'].includes(status(h)))
+  const affected = reach(reverse)
+  el('trace').textContent = 'Possible impact if '+root+' fails · '+(affected.join(', ') || 'no configured callers')+
+    '   /   Recent failed or inactive dependencies · '+(failing.join(', ') || 'none observed')
+}
 function draw() {
   const {hosts, demo, events} = frozen || data
   const scrub = el('replay')
@@ -95,6 +163,7 @@ function draw() {
       issues.append(box)
     }
   }
+  topology(hosts, rows)
   const focusHost = document.activeElement?.dataset?.host
   el('detail').hidden = !selected
   el('fleet').replaceChildren()

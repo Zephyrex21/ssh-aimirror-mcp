@@ -53,6 +53,7 @@ Ask the assistant to investigate checkout, compare it with edge, and request a r
 | verify_deployment | Compare one configured Docker container and expected image ID |
 | request_container_start | Request operator review for one exited, image-matched container |
 | check_rollout | Compare desired, updated, ready and available Kubernetes replicas |
+| analyze_impact | Trace possible impact and find recently failed dependencies without remote calls |
 
 ## Observe a staging host
 
@@ -157,3 +158,21 @@ Approval consumes the ticket and checks the target again before starting by full
 Select a rack with the mouse, Enter or Space to see per-metric timestamps and configured workloads. Switch to 3D map and use Rotate to turn the racks. Links represent the observer and configured hosts, not discovered traffic.
 
 Enable alerts asks for desktop notification permission on supported browsers. This tab compares successive live incident snapshots and reports newly opened incidents and observed recoveries. It skips historical entries when first enabled. Notifications may display host aliases and readings on the lock screen. Reloading disables alerts. Notifications are best effort, including while viewing replay. They require an open tab and can miss changes between polls or beyond the 100-incident window.
+
+## Trace a dependency failure
+
+In the simulation, scan the fleet and select edge. Checkout appears as a failed dependency. Select checkout to see edge as a possible affected caller and ledger as a dependency. The service map uses operator-defined links. It does not discover traffic.
+
+```json
+{
+  "edge": {"service":"edge.service","depends_on":["checkout"]},
+  "checkout": {"service":"shop.service","depends_on":["ledger"]},
+  "ledger": {"service":"ledger.service"}
+}
+```
+
+Each depends_on entry names a configured alias. Unknown aliases, repeats and direct self-links are rejected. Cycles across multiple services are supported. Changing the map changes the configuration history. Run a fresh scan after editing it.
+
+Call analyze_impact with a host alias. The tool uses stored observations only. It returns direct and indirect dependencies, possible consumers, and a shortest route for each. Follow via links back to the selected host. Each observation is a pair of value and Unix timestamp in seconds. Service samples older than 180 seconds or in the future cannot rank as current failures. Adjust the monitoring cadence accordingly. Unavailable or unobserved services are not evidence of recovery.
+
+For an AI-assisted investigation ask your MCP client to compare failed dependencies with observed service state, cite timestamps, and identify missing checks before suggesting a cause. The investigate tool refreshes the selected host only. Refresh any related hosts separately. The assistant supplies the interpretation. The server sends no data directly to an AI provider.

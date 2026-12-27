@@ -59,10 +59,13 @@ class Mirror:
                       if self.demo else json.loads(Path(config).read_text()))
         if not isinstance(self.hosts, dict) or not self.hosts:
             raise ValueError("Expected a host map")
+        if self.demo:
+            self.hosts["edge"]["depends_on"] = ["checkout"]
+            self.hosts["checkout"]["depends_on"] = ["ledger"]
         for host, spec in self.hosts.items():
             if (not re.fullmatch(NAME, host) or not isinstance(spec, dict)
                     or set(spec) - {"service", "restart", "container", "expected_image",
-                                       "allow_start", "kubernetes"}
+                                       "allow_start", "kubernetes", "depends_on"}
                     or type(spec.get("allow_start", False)) is not bool
                     or (spec.get("allow_start") and "container" not in spec)
                     or ("kubernetes" in spec and not valid_target(spec["kubernetes"]))
@@ -73,6 +76,11 @@ class Mirror:
                     or not re.fullmatch(NAME + r"\.service", spec.get("service", ""))
                     or type(spec.get("restart", False)) is not bool):
                 raise ValueError("Invalid host policy")
+            deps = spec.get("depends_on", [])
+            if (not isinstance(deps, list)
+                    or any(not isinstance(d, str) or d not in self.hosts or d == host for d in deps)
+                    or len(deps) != len(set(deps))):
+                raise ValueError(f"Invalid dependencies for {host}")
         identity = json.dumps([self.demo, self.hosts], sort_keys=True)
         root.mkdir(mode=0o700, parents=True, exist_ok=True)
         self.path = root / (hashlib.sha256(identity.encode()).hexdigest() + ".db")
@@ -259,6 +267,54 @@ class Mirror:
         self.record(host, "rollout", result["status"])
         return result
 
+    def impact(self, host):
+        """Follow configured edges in both directions without issuing SSH calls."""
+        from collections import deque
+        if host not in self.hosts:
+            raise ValueError("Unknown host")
+        forward = {h: spec.get("depends_on", []) for h, spec in self.hosts.items()}
+        reverse = {h: [] for h in forward}
+        for caller, targets in forward.items():
+            for target in targets:
+                reverse[target].append(caller)
+
+        def traverse(edges):
+            # Keep a shortest path as predecessor links even in cyclic topologies.
+            seen = {host}
+            queue = deque([(host, 0)])
+            result = {}
+            while queue:
+                node, distance = queue.popleft()
+                for other in sorted(edges[node]):
+                    if other in seen:
+                        continue
+                    seen.add(other)
+                    result[other] = dict(via=node, hops=distance + 1)
+                    queue.append((other, distance + 1))
+            return result
+
+        dependencies = traverse(forward)
+        consumers = traverse(reverse)
+        snapshot = self.snapshot()
+        now = int(time.time())
+        evidence = {}
+        candidates = []
+        for name in sorted({host} | dependencies.keys() | consumers.keys()):
+            observations = snapshot["latest"][name]
+            service = observations.get("service")
+            age = now - service["at"] if service else None
+            fresh = age is not None and 0 <= age <= 180
+            state = service["result"] if service else "unobserved"
+            evidence[name] = dict(service=state, age_seconds=age, fresh=fresh,
+                                  observations={k: [v["result"], v["at"]] for k, v in observations.items()})
+            if name in dependencies and fresh and state in ("failed", "inactive"):
+                candidates.append(name)
+        candidates.sort(key=lambda name: (dependencies[name]["hops"], name))
+        return dict(host=host, dependencies=dependencies, potential_consumers=consumers,
+                    failed_dependencies=candidates, evidence=evidence,
+                    guidance="Check failed dependencies first. Refresh stale or missing evidence. "
+                             "Configured links alone cannot establish cause or actual impact.")
+
     def investigate(self, host):
         readings = {key: self.check(host, key) for key in ("service", "disk", "load")}
         spec = self.hosts[host]
@@ -280,7 +336,8 @@ class Mirror:
         missing = [key for key, value in readings.items() if value == "unavailable"]
         if missing:
             findings.append("Missing evidence: " + ", ".join(missing))
-        return dict(**readings, findings=findings)
+        impact = self.impact(host)
+        return dict(**readings, findings=findings, impact=impact)
 
     def start_target(self, host):
         spec = self.hosts.get(host, {})
@@ -392,6 +449,11 @@ def serve(engine):
     def investigate(host: str) -> dict:
         """Collect service and resource evidence for an incident."""
         return engine.investigate(host)
+
+    @app.tool()
+    def analyze_impact(host: str) -> dict:
+        """Trace dependencies and possible consumers using stored observations only."""
+        return engine.impact(host)
 
     @app.tool()
     def check_rollout(host: str) -> dict:
