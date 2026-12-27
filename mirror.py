@@ -1,5 +1,6 @@
 """Fixed operations for a single trusted local operator."""
 import argparse
+import rollback
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
@@ -65,7 +66,8 @@ class Mirror:
         for host, spec in self.hosts.items():
             if (not re.fullmatch(NAME, host) or not isinstance(spec, dict)
                     or set(spec) - {"service", "restart", "container", "expected_image",
-                                       "allow_start", "kubernetes", "depends_on"}
+                                       "allow_start", "kubernetes", "depends_on", "rollback"}
+                    or ("rollback" in spec and ("kubernetes" not in spec or not rollback.valid(spec["rollback"])))
                     or type(spec.get("allow_start", False)) is not bool
                     or (spec.get("allow_start") and "container" not in spec)
                     or ("kubernetes" in spec and not valid_target(spec["kubernetes"]))
@@ -456,6 +458,16 @@ def serve(engine):
         return engine.impact(host)
 
     @app.tool()
+    def request_rollback(host: str) -> dict:
+        """Queue a pinned Kubernetes image rollback for independent operator review."""
+        return rollback.Rollback(engine, host, ssh).request()
+
+    @app.tool()
+    def verify_rollback(host: str, ticket: str) -> str:
+        """Check rollout convergence for the exact acknowledged rollback generation."""
+        return rollback.Rollback(engine, host, ssh).verify(ticket)
+
+    @app.tool()
     def check_rollout(host: str) -> dict:
         """Read replica convergence for one configured Kubernetes deployment."""
         return engine.rollout(host)
@@ -490,7 +502,7 @@ def serve(engine):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("mode", choices=["approve-start", "deny-start", "monitor", "scan", "mcp", "dashboard", "approve", "deny"])
+    parser.add_argument("mode", choices=["approve-rollback", "deny-rollback", "approve-start", "deny-start", "monitor", "scan", "mcp", "dashboard", "approve", "deny"])
     parser.add_argument("decision", nargs="*")
     parser.add_argument("--config", type=Path)
     parser.add_argument("--port", type=int, default=8787)
@@ -509,8 +521,12 @@ if __name__ == "__main__":
         dashboard(engine, args.port)
     else:
         if len(args.decision) != 3:
-            parser.error("Expected TICKET HOST and UNIT or CONTAINER_ID")
-        if args.mode.endswith("-start"):
+            parser.error("Expected TICKET HOST and UNIT, CONTAINER_ID or RESOURCE_VERSION")
+        if args.mode.endswith("-rollback"):
+            ticket, host, version = args.decision
+            action = rollback.Rollback(engine, host, ssh)
+            print(action.decide(ticket, version, args.mode == "approve-rollback"))
+        elif args.mode.endswith("-start"):
             print(engine.decide_start(*args.decision, approve=args.mode == "approve-start"))
         else:
             print(engine.decide(*args.decision, approve=args.mode == "approve"))

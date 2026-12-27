@@ -55,6 +55,8 @@ Ask the assistant to investigate checkout, compare it with edge, and request a r
 | verify_deployment | Compare one configured Docker container and expected image ID |
 | request_container_start | Request operator review for one exited, image-matched container |
 | check_rollout | Compare desired, updated, ready and available Kubernetes replicas |
+| request_rollback | Queue one pinned Kubernetes image change for CLI review |
+| verify_rollback | Check the acknowledged Deployment generation and replica counts |
 | analyze_impact | Trace possible impact and find recently failed dependencies without remote calls |
 
 ## Observe a staging host
@@ -182,3 +184,34 @@ For an AI-assisted investigation ask your MCP client to compare failed dependenc
 ## Build the offline demo
 
 Run `python build_demo.py` after editing the dashboard. Commit the regenerated docs/index.html with your changes. The standalone version stores simulated events in memory only. Its content security policy blocks all network access. CI checks that the generated page is up to date and runs the recovery flow offline.
+
+## Controlled Kubernetes image rollback
+
+Experimental and disabled by default. For staging only. This reverses an image change in the first regular container of one Deployment. It does not restore secrets, data, configuration, init containers or other resources. Use only after checking migration compatibility, release provenance and the previous image. The configured previous digest is an operator assertion, not automatic release discovery.
+
+Add the following fields to an existing host policy. Replace every example value with independently verified staging values. Keep read-only accounts separate. The rollback account needs get and patch for only the named Deployment. Read SECURITY.md before enabling it.
+
+```json
+{
+  "kubernetes": {"context":"staging","namespace":"shop","deployment":"checkout"},
+  "rollback": {
+    "uid":"12345678-1234-1234-1234-123456789abc",
+    "container":"checkout",
+    "current":"example.invalid/shop@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "previous":"example.invalid/shop@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+  }
+}
+```
+
+1. Call request_rollback with the host alias. The server reads the Deployment via SSH. It requires a matching UID, first container name, exact current digest, positive replica count and an unpaused Deployment.
+2. Check the ticket, host, context, namespace, Deployment, version and both digests independently against the trusted configuration and release record. Review the live object and ensure the server and context point at the intended staging cluster.
+3. Within five minutes, choose one operator CLI command using the same configuration and MIRROR_HOME.
+
+```sh
+python mirror.py deny-rollback TICKET HOST RESOURCE_VERSION --config hosts.json
+python mirror.py approve-rollback TICKET HOST RESOURCE_VERSION --config hosts.json
+```
+
+Approval is single-use. A changed resource version cancels before dispatch, even for status-only changes. A JSON Patch tests identity, version, container name and source image together with the image replacement. No automatic retry. If the outcome is unknown, inspect the live Deployment and events before doing anything else.
+
+Submitted means the API acknowledged the expected image and next generation. Call verify_rollback with host and ticket until ready, or investigate if pending persists. Changed indicates the expected rollout is no longer current. An identity or policy mismatch returns a tool error. Ready indicates controller convergence only. Verify application health independently.

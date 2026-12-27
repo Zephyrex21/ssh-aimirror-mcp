@@ -26,3 +26,19 @@ jobs:
           curl -fsS --retry 8 --retry-all-errors --retry-delay 1 --max-time 3 --output state.json http://127.0.0.1:8787/state
           python -c 'import sys,json; assert json.load(sys.stdin)["demo"]' < state.json
           python docker_smoke.py
+  rollback:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Exercise rollback against disposable Kubernetes
+        run: |
+          if ! command -v kind >/dev/null; then
+            go install sigs.k8s.io/kind@v0.27.0
+            export PATH="$(go env GOPATH)/bin:$PATH"
+          fi
+          trap 'kind delete cluster --name mirror-ci' EXIT
+          kind create cluster --name mirror-ci --wait 120s
+          python3 kind_smoke.py
