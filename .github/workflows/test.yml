@@ -21,6 +21,7 @@ jobs:
       - name: Verify demo and image identity
         run: |
           docker run -d --rm --name mirror-ci -p 127.0.0.1:8787:8787 mirror-demo
-          trap 'docker stop mirror-ci' EXIT
-          curl -fsS --retry 5 --retry-connrefused http://127.0.0.1:8787/state | python -c 'import sys,json; assert json.load(sys.stdin)["demo"]'
+          trap 'docker logs mirror-ci; docker stop mirror-ci' EXIT
+          curl -fsS --retry 8 --retry-all-errors --retry-delay 1 --max-time 3 --output state.json http://127.0.0.1:8787/state
+          python -c 'import sys,json; assert json.load(sys.stdin)["demo"]' < state.json
           python docker_smoke.py
