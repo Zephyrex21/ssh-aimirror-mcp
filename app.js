@@ -23,7 +23,7 @@ function draw() {
   el('mode').textContent = demo ? '●  Simulation' : '●  SSH · observation only'
   el('intro').textContent = demo ? 'Scan three simulated hosts. Review the checkout failure, then approve or deny a recovery.' :
     'Latest observations from MCP calls. Run investigate to refresh a host.'
-  const recent = rows.find(e=>['service','disk','load','containers'].includes(e.task))
+  const recent = rows.find(e=>['service','disk','load','containers','deployment'].includes(e.task))
   el('route').textContent = recent ? recent.host+' / '+recent.task+' · '+recent.result : 'Waiting for a scan'
   el('incidentPanel').hidden = !!frozen
   const issues = el('issues')
@@ -61,6 +61,12 @@ function draw() {
     const at = observation('service')?.at
     stamp.textContent = at ? 'Service · '+new Date(at*1000).toLocaleString() : 'Service not checked'
     card.append(stamp)
+    if (observation('deployment')) {
+      const badge = document.createElement('time')
+      badge.textContent = 'Docker image · '+value('deployment')
+      badge.style.color = value('deployment')==='match' ? '#62e5cb' : '#ffac73'
+      card.append(badge)
+    }
     el('fleet').append(card)
   }
   el('actions').replaceChildren()

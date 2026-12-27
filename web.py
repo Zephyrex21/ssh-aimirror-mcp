@@ -39,6 +39,7 @@ def dashboard(engine, port):
                     for host in engine.hosts:
                         for task in ("disk", "load", "containers", "service"):
                             engine.check(host, task)
+                        engine.deployment(host)
                 elif self.path == "/request":
                     engine.request("checkout")
                 elif self.path.startswith(("/approve/", "/deny/")):

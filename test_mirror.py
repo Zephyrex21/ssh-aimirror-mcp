@@ -105,6 +105,29 @@ class Tests(unittest.TestCase):
         self.assertEqual(snapshot["latest"]["checkout"]["service"]["result"], "failed")
         self.assertEqual(snapshot["incidents"][0]["host"], "checkout")
 
+    def test_deployment(self):
+        image = "sha256:" + "a" * 64
+        self.assertEqual(self.m.deployment("checkout")["status"], "mismatch")
+        m = self.live()
+        with self.assertRaises(ValueError):
+            m.deployment("shop")
+        m.hosts["shop"].update(container="shop", expected_image=image)
+        for raw, verdict in [(f"/shop {image} running", "match"),
+                             (f"/shop {image} exited", "not running"),
+                             (f"/other {image} running", "unavailable"),
+                             ("secret=private", "unavailable")]:
+            with patch("mirror.ssh", return_value=raw):
+                self.assertEqual(m.deployment("shop")["status"], verdict)
+        self.assertNotIn("private", str(m.history()))
+
+    def test_container_policy(self):
+        path = self.root / "spec.json"
+        for name in ["--all", "bad name", "one;two"]:
+            path.write_text(json.dumps({"shop": dict(service="shop.service", container=name,
+                                                     expected_image="sha256:" + "b"*64)}))
+            with self.assertRaises(ValueError):
+                Mirror(path, self.root)
+
     def test_protocol(self):
         from mcp import ClientSession, StdioServerParameters
         from mcp.client.stdio import stdio_client
@@ -115,7 +138,7 @@ class Tests(unittest.TestCase):
             async with stdio_client(params) as streams, ClientSession(*streams) as client:
                 await client.initialize()
                 names = {t.name for t in (await client.list_tools()).tools}
-                self.assertEqual(names, {"inventory", "incidents", "diagnose", "request_restart", "timeline", "investigate"})
+                self.assertEqual(names, {"inventory", "verify_deployment", "incidents", "diagnose", "request_restart", "timeline", "investigate"})
                 result = await client.call_tool("investigate", {"host": "checkout"})
                 self.assertFalse(result.isError)
                 self.assertIn("failed", str(result))

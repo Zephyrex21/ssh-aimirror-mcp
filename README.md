@@ -50,6 +50,7 @@ Ask the assistant to investigate checkout, compare it with edge, and request a r
 | request_restart | A five-minute review ticket for an inactive or failed unit |
 | timeline | Latest 200 events with timestamps and ticket IDs |
 | incidents | Open and resolved service and disk incidents |
+| verify_deployment | Compare one configured Docker container and expected image ID |
 
 ## Observe a staging host
 
@@ -103,3 +104,21 @@ The wolf marks the observer. The highlighted link identifies the last diagnostic
 - Replay uses only the 200 displayed events and hides the live incident panel. Sliding back to live restores the latest stored readings even for quiet hosts.
 
 The local SQLite database grows with every observation. Plan storage and archive offline before long monitoring sessions. The preview does not send alerts or enforce retention.
+
+## Check a Docker release
+
+Only use this with an existing, approved read-only Docker access path. Add both optional fields to a host record. Replace the placeholder with the expected **local image ID** for the deployed platform, not a tag or registry manifest digest.
+
+```json
+{
+  "shop-staging": {
+    "service": "shop.service",
+    "container": "shop-api",
+    "expected_image": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+  }
+}
+```
+
+Call verify_deployment or run a scan with --containers. A configured host gets one additional inspection per scan. The check compares the exact container name and image ID and reports whether the container is running. Only the verdict goes into history. A match does not establish application readiness. An image mismatch requires separate investigation. Restarting a service does not update its image. The demo deliberately keeps a checkout image mismatch visible after service recovery.
+
+Changing the expected image or another policy field starts a new history for that configuration. Archive previous observations before switching. No images are pulled and no rollback is performed.

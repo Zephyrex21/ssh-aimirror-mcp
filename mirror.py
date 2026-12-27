@@ -11,6 +11,7 @@ import sqlite3
 import subprocess
 import time
 
+DEMO_IMAGE = "sha256:" + "a" * 64
 DEMO = {"edge": 34, "checkout": 72, "ledger": 49}
 STATE = Path(os.getenv("MIRROR_HOME", Path.home() / ".ssh-mirror"))
 NAME = r"[A-Za-z0-9][A-Za-z0-9_.-]{0,62}"
@@ -45,13 +46,17 @@ def ssh(alias, command):
 class Mirror:
     def __init__(self, config=None, root=STATE):
         self.demo = config is None
-        self.hosts = ({h: {"service": "shop.service", "restart": True} for h in DEMO}
+        self.hosts = ({h: {"service": "shop.service", "restart": True, "container": h, "expected_image": DEMO_IMAGE} for h in DEMO}
                       if self.demo else json.loads(Path(config).read_text()))
         if not isinstance(self.hosts, dict) or not self.hosts:
             raise ValueError("Expected a host map")
         for host, spec in self.hosts.items():
             if (not re.fullmatch(NAME, host) or not isinstance(spec, dict)
-                    or set(spec) - {"service", "restart"}
+                    or set(spec) - {"service", "restart", "container", "expected_image"}
+                    or ("container" in spec) != ("expected_image" in spec)
+                    or ("container" in spec and (
+                        not re.fullmatch(NAME, spec["container"])
+                        or not re.fullmatch(r"sha256:[a-f0-9]{64}", spec["expected_image"])))
                     or not re.fullmatch(NAME + r"\.service", spec.get("service", ""))
                     or type(spec.get("restart", False)) is not bool):
                 raise ValueError("Invalid host policy")
@@ -118,7 +123,7 @@ class Mirror:
             latest = {}
             for host in self.hosts:
                 latest[host] = {}
-                for metric in ("service", *PROBES):
+                for metric in ("service", *PROBES, "deployment"):
                     row = db.execute("SELECT * FROM events WHERE host=? AND task=? "
                                      "ORDER BY id DESC LIMIT 1", (host, metric)).fetchone()
                     if row:
@@ -133,7 +138,10 @@ class Mirror:
             metrics.append("containers")
 
         def sample(host):
-            return {key: self.check(host, key) for key in metrics}
+            result = {key: self.check(host, key) for key in metrics}
+            if containers and "container" in self.hosts[host]:
+                result["deployment"] = self.deployment(host)["status"]
+            return result
 
         with ThreadPoolExecutor(max_workers=4) as pool:
             return dict(zip(self.hosts, pool.map(sample, self.hosts)))
@@ -180,6 +188,33 @@ class Mirror:
             result = "unavailable"
         self.record(host, task, result)
         return result
+
+    def deployment(self, host):
+        spec = self.hosts.get(host, {})
+        if "container" not in spec:
+            raise ValueError("Set container and expected_image before checking a deployment")
+        name = spec["container"]
+        expected = spec["expected_image"]
+        self.record(host, "checking", "deployment")
+        try:
+            if self.demo:
+                image = "sha256:" + "b"*64 if host == "checkout" else DEMO_IMAGE
+                raw = f"/{name} {image} running"
+            else:
+                raw = ssh(host, "docker container inspect --format "
+                          "'{{.Name}} {{.Image}} {{.State.Status}}' " + name)
+            match = re.fullmatch(r"/" + re.escape(name) +
+                                 r" (sha256:[a-f0-9]{64}) (created|restarting|running|removing|paused|exited|dead)", raw)
+            if not match:
+                raise ValueError("Unexpected deployment observation")
+            image, state = match.groups()
+            status = "match" if image == expected else "mismatch"
+            if state != "running":
+                status = "not running"
+        except (ValueError, OSError):
+            image, state, status = None, None, "unavailable"
+        self.record(host, "deployment", status)
+        return dict(container=name, expected=expected, observed=image, state=state, status=status)
 
     def request(self, host):
         if host not in self.hosts or not self.hosts[host].get("restart", False):
@@ -241,6 +276,11 @@ def serve(engine):
     def investigate(host: str) -> dict:
         """Collect service and resource evidence for an incident."""
         return {k: engine.check(host, k) for k in ("service", "disk", "load")}
+
+    @app.tool()
+    def verify_deployment(host: str) -> dict:
+        """Compare an explicitly configured Docker container to its expected local image ID."""
+        return engine.deployment(host)
 
     @app.tool()
     def request_restart(host: str) -> str:

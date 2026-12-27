@@ -13,6 +13,7 @@ with tempfile.TemporaryDirectory() as d:
     t.get_by_text(label,exact=True).click()
    t.get_by_text('verified',exact=True).first.wait_for()
    assert 'Resolved' in t.locator('#issues').inner_text()
+   assert 'Docker image · mismatch' in t.locator('#fleet').inner_text()
    assert t.locator('article b').all_text_contents()==['active']*3
    t.locator('#replay').press('Home')
    assert t.locator('#incidentPanel').is_hidden()
