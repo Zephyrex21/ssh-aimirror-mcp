@@ -22,16 +22,20 @@ def local(host, cmd):
 
 if __name__ == "__main__":
     kube = ["kubectl", "--context=kind-mirror-ci", "--namespace=default"]
-    images = json.loads(run("docker", "exec", "mirror-ci-control-plane",
-                            "crictl", "images", "-o", "json"))["images"]
-    known = next(d for image in images for d in (image.get("repoDigests") or [])
-                 if "/pause@sha256:" in d)
+    # Kind imports tagged images without populating CRI repoDigests on some versions.
+    ctr = ["docker", "exec", "mirror-ci-control-plane", "ctr", "-n", "k8s.io", "images"]
+    images = [line.split() for line in run(*ctr, "ls").splitlines()]
+    pause = next(row for row in images if "/pause:" in row[0] and row[2].startswith("sha256:"))
+    known = pause[0].rsplit(":", 1)[0] + "@" + pause[2]
+    if not any(row[0] == known for row in images):
+        run(*ctr, "tag", pause[0], known)
     invalid = known.split("@")[0] + "@sha256:" + "f"*64
     # Establish the known-good revision before introducing drift.
-    spec = json.loads(run(*kube, "create", "deployment", "fixture", "--image="+known,
-                          "--dry-run=client", "-o", "json"))
-    container = spec["spec"]["template"]["spec"]["containers"][0]
-    container.update(name="fixture", imagePullPolicy="Never")
+    labels = {"app": "fixture"}
+    container = dict(name="fixture", image=known, imagePullPolicy="Never")
+    spec = dict(apiVersion="apps/v1", kind="Deployment", metadata=dict(name="fixture"),
+                spec=dict(replicas=1, selector=dict(matchLabels=labels),
+                          template=dict(metadata=dict(labels=labels), spec=dict(containers=[container]))))
     run(*kube, "create", "-f", "-", payload=json.dumps(spec))
     wait = [*kube, "rollout", "status", "deployment/fixture", "--timeout=90s"]
     run(*wait)
