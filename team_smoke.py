@@ -11,7 +11,7 @@ if __name__ == "__main__":
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         root.chmod(0o750)
-        for name in ("mirror.py", "rollback.py", "team.py"):
+        for name in ("mirror.py", "rollback.py", "team.py", "cloud_vm.py"):
             shutil.copyfile(name, root/name)
             (root/name).chmod(0o640)
         policy = root/"roles.json"
