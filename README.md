@@ -1,5 +1,7 @@
 # SSH AI Mirror MCP
 
+[Download the standalone demo](https://raw.githubusercontent.com/scalingwolf/ssh-aimirror-mcp/main/docs/index.html) by saving the linked file as HTML and opening it locally in a modern browser. No installation or network connection is required after download. Reload to reset the simulation.
+
 Watch an AI assistant investigate a Linux service, review its proposed restart and check the result. Run the demo without a model, keys or servers.
 
 **Preview · Python 3.12 · OpenSSH · MCP over stdio · Apache 2.0**
@@ -176,3 +178,7 @@ Each depends_on entry names a configured alias. Unknown aliases, repeats and dir
 Call analyze_impact with a host alias. The tool uses stored observations only. It returns direct and indirect dependencies, possible consumers, and a shortest route for each. Follow via links back to the selected host. Each observation is a pair of value and Unix timestamp in seconds. Service samples older than 180 seconds or in the future cannot rank as current failures. Adjust the monitoring cadence accordingly. Unavailable or unobserved services are not evidence of recovery.
 
 For an AI-assisted investigation ask your MCP client to compare failed dependencies with observed service state, cite timestamps, and identify missing checks before suggesting a cause. The investigate tool refreshes the selected host only. Refresh any related hosts separately. The assistant supplies the interpretation. The server sends no data directly to an AI provider.
+
+## Build the offline demo
+
+Run `python build_demo.py` after editing the dashboard. Commit the regenerated docs/index.html with your changes. The standalone version stores simulated events in memory only. Its content security policy blocks all network access. CI checks that the generated page is up to date and runs the recovery flow offline.

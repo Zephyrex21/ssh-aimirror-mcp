@@ -61,7 +61,7 @@ function button(title, path) {
   b.onclick = async () => {
     b.disabled = true
     try {
-      const r = await fetch('/' + path, {method:'POST',headers:{'X-Demo':'1'}})
+      const r = typeof offline !== 'undefined' ? offline.act(path) : await fetch('/' + path, {method:'POST',headers:{'X-Demo':'1'}})
       if (!r.ok) alert('Action unavailable. Refresh the current state.')
       await refresh()
     } finally { b.disabled = false }
@@ -239,7 +239,7 @@ el('replay').oninput = e => {
 }
 async function refresh() {
   try {
-    data = await (await fetch('/state')).json()
+    data = typeof offline !== 'undefined' ? offline.read() : await (await fetch('/state')).json()
     notifyChanges(data)
     const key = data.events[0]?.id + ':' + Math.floor(Date.now()/5000)
     if (!frozen && key!==last) { draw(); last=key }

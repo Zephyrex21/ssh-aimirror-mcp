@@ -21,8 +21,9 @@ with tempfile.TemporaryDirectory() as d:
    t.get_by_role('button',name='Inspect checkout').click()
    assert t.locator('#alias').inner_text() == 'checkout'
    t.get_by_text('Scan fleet',exact=True).click()
+   t.get_by_text('Request checkout restart',exact=True).wait_for()
    t.locator('#graph [data-node=edge]').click()
-   assert 'dependencies · checkout' in t.locator('#trace').inner_text()
+   assert 'dependencies · checkout' in t.locator('#trace').inner_text(), t.locator('#trace').inner_text()
    t.locator('#graph [data-node=checkout]').click()
    assert 'fails · edge' in t.locator('#trace').inner_text()
    for label in ['Request checkout restart','Deny','Request checkout restart','Approve']:
@@ -44,3 +45,19 @@ with tempfile.TemporaryDirectory() as d:
    print('UI passed')
  finally:
   p.terminate();p.wait()
+
+from pathlib import Path
+with sync_playwright() as w:
+    browser = w.chromium.launch()
+    page = browser.new_page(offline=True, viewport={"width": 360, "height": 760})
+    page.set_default_timeout(4000)
+    requests = []
+    page.on("request", lambda request: requests.append(request.url))
+    page.goto(Path("docs/index.html").resolve().as_uri())
+    for action in ["Scan fleet", "Request checkout restart", "Deny",
+                   "Request checkout restart", "Approve"]:
+        page.get_by_text(action, exact=True).click()
+    assert "Resolved" in page.locator("#issues").inner_text()
+    assert page.locator("article b").all_text_contents() == ["active"] * 3
+    assert all(url.startswith("file:") for url in requests)
+    browser.close()

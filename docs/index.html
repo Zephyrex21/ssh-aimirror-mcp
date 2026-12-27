@@ -1,0 +1,391 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SSH AI Mirror · Offline demo</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;max-width:1120px;padding:4vw;color:#e6eef9;background:#080e19;font:15px system-ui}
+header,section,nav{display:flex;align-items:center;gap:14px;flex-wrap:wrap}header{border-bottom:1px solid #273344;padding-bottom:20px;font-size:19px}header span{margin-left:auto;color:#63dfce}
+h1{letter-spacing:-.05em;font-size:clamp(32px,5vw,54px);margin:36px 0 6px}
+p,small,time{color:#9fb2cb}p{margin:0 0 24px;line-height:1.6}
+article{flex:1;min-width:238px;border:1px solid #273747;border-radius:18px;padding:22px;background:radial-gradient(ellipse at 50% 38%,#203345,#101a29 62%);overflow-wrap:anywhere}
+article b{float:right;color:var(--tone)}strong{font-size:18px}
+.rack{perspective:600px;height:165px;display:grid;place-content:center}
+.tower{position:relative;transform:rotateX(-22deg) rotateY(36deg);transform-style:preserve-3d;width:100px;height:100px;transition:transform .45s}
+article:hover .tower{transform:rotateX(-15deg) rotateY(53deg)}
+i{position:absolute;inset:0;background:repeating-linear-gradient(#374f6e 0 2px,#19293d 2px 24px,#080e19 24px 25px);border:1px solid #6081a4;transform:translateZ(50px)}
+i:first-child:after{content:"";position:absolute;inset:8px 10px 0 78px;background:repeating-linear-gradient(var(--tone) 0 6px,transparent 6px 25px);filter:drop-shadow(0 0 5px var(--tone))}
+i:nth-child(2){transform:rotateY(-90deg) translateZ(50px);filter:brightness(.65)}
+i:last-child{transform:rotateX(90deg) translateZ(50px);background:#354f6b;border:3px solid var(--tone)}
+footer{display:flex;justify-content:space-between}small{display:block;margin-bottom:4px}
+button{background:#65e1cd;color:#08201f;border:0;padding:12px 18px;border-radius:8px;font-weight:700;cursor:pointer}button+button{background:#23354e;color:white}
+nav{margin:20px 0}h2{margin-right:auto;font-size:21px}input{accent-color:#65e1cd;max-width:40vw}
+li{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;border-top:1px solid #223045;padding:13px 0;font:14px monospace;overflow-wrap:anywhere}ol{padding:0}code{color:#65e1cd}
+@media(max-width:600px){li{grid-template-columns:1fr 1fr}article{min-width:100%}}
+#hub{display:flex;justify-content:center;align-items:center;gap:14px;padding:15px;background:#111e30;border:1px solid #284458;border-radius:16px}
+#hub svg{width:52px;height:52px;flex:none}#hub em{color:#8ae2d6;font:13px monospace;overflow-wrap:anywhere}
+#fleet{gap:0;align-items:stretch}article{margin:32px 5px 0;position:relative}
+article:before{content:"";position:absolute;top:-33px;left:50%;width:2px;height:32px;background:linear-gradient(#284458,var(--tone))}
+article.focus{border-color:var(--tone)}article.focus:after{content:"";position:absolute;left:calc(50% - 2px);top:-32px;border-radius:50%;width:6px;height:6px;background:var(--tone);animation:travel 1.7s infinite}
+@keyframes travel{to{transform:translateY(28px);opacity:0}}
+@media(prefers-reduced-motion:reduce){article.focus:after{animation:none}.tower{transition:none}}
+article time{display:block;font:12px monospace;margin-top:14px}#issues{display:grid;gap:8px}
+.issue{background:#142131;border-left:3px solid #ffac73;padding:14px;border-radius:5px;overflow-wrap:anywhere}
+.resolved{border-color:#62e5cb}.issue small{margin:6px 0 0}#issues:empty{display:none}
+#controls{margin:18px 0;gap:10px}
+#controls button{background:#192d44;color:#bbe9ea;border:1px solid #304962}
+#controls button[aria-pressed=true]{color:#66ebcf;border-color:#66ebcf}
+#controls span{font-size:13px;color:#bfd1e8}
+#detail{border:1px solid #31455e;border-radius:16px;padding:18px;margin:16px 0;background:#101c2d;overflow-wrap:anywhere}
+#detail h2{margin:0 0 8px}#detail p{margin:8px 0}
+#metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(138px,1fr));gap:10px}
+#metrics div{background:#17283d;border-radius:10px;padding:12px}
+#metrics small{margin:5px 0}
+article{cursor:pointer}article.selected{outline:2px solid #86b9ff;outline-offset:2px}
+#fleet.spatial{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;padding:18px 12px;background:radial-gradient(#355069 1px,transparent 1px) 0 0/18px 18px,#0d1624;border-radius:16px}
+.spatial article{background:#0e2033e0;min-width:0;margin:30px 0 0;padding:14px}
+.spatial .tower{transform:rotateX(-26deg) rotateY(var(--angle,42deg)) scale(.8)}
+.spatial article:hover .tower{transform:rotateX(-30deg) rotateY(calc(var(--angle,42deg) + 24deg)) scale(.9)}
+.spatial footer,.spatial article time{display:none}
+.spatial article b{float:none;display:block}
+.spatial .rack{height:132px}
+#angle{max-width:120px;vertical-align:middle;accent-color:#65e1cd}
+@media(max-width:480px){#fleet.spatial{grid-template-columns:1fr}}
+#topology{border:1px solid #2c405b;border-radius:16px;padding:18px;margin:20px 0;background:#0d1828}
+#topology h2{margin:0 0 6px}#topology p{margin:4px 0 16px}
+#graph{display:grid;grid-template-columns:minmax(0,1fr) 32px minmax(0,1fr) 32px minmax(0,1fr);align-items:center}
+#graph button{display:block;width:100%;color:#daeafc;background:#162840;text-align:left;overflow-wrap:anywhere;margin:6px 0;border:1px solid #354967}
+#graph button[aria-pressed=true]{border-color:#64dfca;background:#103337}
+#graph button small{margin:6px 0 0;font-weight:400}
+#graph button.warn small{color:#ffad78}#graph button.good small{color:#6be8ce}
+#graph span{text-align:center;font-size:22px;color:#6be8ce}#graph label{color:#abbdd3;font-size:13px}
+#trace{margin-top:14px;overflow-wrap:anywhere;color:#acbfd9}
+@media(max-width:620px){#graph{grid-template-columns:minmax(0,1fr)}#graph span{transform:rotate(90deg)}}
+</style>
+<header><strong>◈ &nbsp; SSH AI Mirror</strong><span id="mode">Connecting…</span></header>
+<h1>Infrastructure</h1><p id="intro"></p>
+<section id="controls">
+<button id="layout" aria-pressed="false">3D map</button>
+<label id="rotate" hidden>Rotate <input type="range" id="angle" min="-65" max="65" value="42"></label>
+<button id="alerts" aria-pressed="false">Enable alerts</button>
+<span id="message" role="status">Select a rack for details</span>
+</section>
+<div id="hub">
+<svg viewBox="0 0 64 64" aria-hidden="true">
+<path fill="#5ee0c6" d="M3 4 23 16 32 13 41 16 61 4 56 33 32 61 8 33Z"/>
+<path fill="#286475" d="M3 4 32 34 61 4 44 38 32 61 20 38Z"/>
+<path fill="#b3fff1" d="M8 33 25 39 32 55 39 39 56 33 32 61Z"/>
+<path fill="#081522" d="M12 25 26 30 26 35 18 33ZM52 25 38 30 38 35 46 33ZM26 46H38L32 53Z"/>
+</svg><div><small>SSH AI MIRROR · LAST OBSERVATION</small><em id="route">Waiting for a scan</em></div></div>
+<div id="topology" hidden>
+<h2>Dependency map</h2><p>Arrows point from each caller to the service it uses. Select a host to follow its connections.</p>
+<div id="graph"></div><div id="trace" aria-live="polite"></div></div>
+<section id="fleet"></section><nav id="actions"></nav>
+<div id="detail" hidden><button id="close" style="float:right">Close</button><h2 id="alias"></h2>
+<p id="unit"></p><div id="metrics"></div><p id="note"></p></div>
+<div id="incidentPanel"><h2>Incidents</h2><div id="issues"></div></div>
+<section><h2>Activity</h2><label for="replay" id="status">Live</label><input id="replay" type="range" min="0" max="0" value="0"></section>
+<ol id="events"></ol><script>// In-memory simulation. No credentials, storage or network access.
+const offline = (() => {
+  const hosts = {
+    edge: {service:'edge.service', depends_on:['checkout']},
+    checkout: {service:'shop.service', depends_on:['ledger']},
+    ledger: {service:'ledger.service'}
+  }
+  const latest = {edge:{},checkout:{},ledger:{}}
+  const events = [], incidents = []
+  let serial = 0, pending, recovered = false
+  const now = () => Math.floor(Date.now()/1000)
+  function record(host,task,result,ticket=null) {
+    const event = {id:++serial, at:now(), host,task,result,ticket}
+    events.unshift(event)
+    if (events.length>200) events.pop()
+    if (!ticket) latest[host][task] = event
+    return event
+  }
+  function scan() {
+    for (const [host,disk] of Object.entries({edge:'34%',checkout:'72%',ledger:'49%'})) {
+      record(host,'disk',disk)
+      record(host,'load','0.42')
+      record(host,'containers','3')
+      record(host,'deployment',host==='checkout'?'mismatch':'match')
+      record(host,'service',host==='checkout'&&!recovered?'failed':'active')
+    }
+    if (!recovered) {
+      if (!incidents.length) incidents.push({id:1,host:'checkout',metric:'service',initial:'failed',
+        latest:'failed',opened:now(),updated:now(),closed:null,samples:0})
+      incidents[0].samples++
+      incidents[0].updated=now()
+    }
+  }
+  function act(path) {
+    if (path==='scan') scan()
+    else if (path==='request' && !recovered && incidents.length) {
+      pending = record('checkout','requested','shop.service','demo-'+serial)
+    } else if (pending && now()-pending.at<300 &&
+      [ 'approve/'+pending.ticket,'deny/'+pending.ticket ].includes(path)) {
+      recovered = path.startsWith('approve/')
+      record('checkout',recovered?'approved':'denied','shop.service',pending.ticket)
+      if (recovered) {
+        record('checkout','verified','active',pending.ticket)
+        record('checkout','service','active')
+        const incident = incidents[0]
+        incident.latest='active'
+        incident.closed=incident.updated=now()
+        incident.samples++
+      }
+      pending=null
+    } else return {ok:false}
+    return {ok:true}
+  }
+  return {act, read:()=>structuredClone({demo:true, hosts, latest, events, incidents})}
+})()
+
+const el = id => document.getElementById(id)
+let data, frozen, last, selected, previous
+let alertsOn = false
+el('layout').onclick = () => {
+  const on = el('fleet').classList.toggle('spatial')
+  el('layout').setAttribute('aria-pressed', String(on))
+  el('rotate').hidden = !on
+}
+el('angle').oninput = e => el('fleet').style.setProperty('--angle', e.target.value+'deg')
+el('alerts').onclick = async () => {
+  if (!alertsOn && (!('Notification' in window) || await Notification.requestPermission() !== 'granted')) {
+    el('message').textContent = 'Notifications unavailable. Check browser permissions.'
+    return
+  }
+  alertsOn = !alertsOn
+  previous = null
+  el('alerts').textContent = alertsOn ? 'Disable alerts' : 'Enable alerts'
+  el('alerts').setAttribute('aria-pressed', String(alertsOn))
+  el('message').textContent = alertsOn ? 'New incident changes only · keep this tab open' : 'Alerts off'
+  if (alertsOn && data) notifyChanges(data)
+}
+function notifyChanges(snapshot) {
+  if (!alertsOn) return
+  const next = new Map(snapshot.incidents.map(item=>[item.id, Boolean(item.closed)]))
+  if (previous) {
+    for (const item of snapshot.incidents) {
+      if (previous.get(item.id) === Boolean(item.closed)) continue
+      if (item.closed && !previous.has(item.id)) continue
+      try {
+        new Notification((snapshot.demo ? 'Demo · ' : '') + (item.closed ? 'Incident resolved' : 'Incident opened'),
+          {body: item.host+' · '+item.metric+' · '+item.latest, tag:'mirror-'+item.id})
+      } catch {
+        el('message').textContent = 'This browser cannot display notifications'
+      }
+    }
+  }
+  previous = next
+}
+el('close').onclick = () => { selected = null; draw() }
+function details(host, spec, observation) {
+  el('alias').textContent = host
+  el('unit').textContent = spec.service + (spec.container ? ' · Docker / '+spec.container : '') +
+    (spec.kubernetes ? ' · '+Object.values(spec.kubernetes).join(' / ') : '')
+  el('metrics').replaceChildren()
+  for (const key of ['service','disk','load','containers','deployment','rollout']) {
+    const row = observation(key)
+    if (!row) continue
+    const tile = document.createElement('div')
+    const title = document.createElement('small')
+    title.textContent = key
+    const stamp = document.createElement('small')
+    stamp.textContent = new Date(row.at*1000).toLocaleString()
+    tile.append(title,row.result,stamp)
+    el('metrics').append(tile)
+  }
+  el('note').textContent = frozen ? 'Replay · recent events only' : 'Latest observations · check each timestamp before acting'
+}
+function button(title, path) {
+  const b = document.createElement('button')
+  b.textContent = title
+  b.onclick = async () => {
+    b.disabled = true
+    try {
+      const r = typeof offline !== 'undefined' ? offline.act(path) : await fetch('/' + path, {method:'POST',headers:{'X-Demo':'1'}})
+      if (!r.ok) alert('Action unavailable. Refresh the current state.')
+      await refresh()
+    } finally { b.disabled = false }
+  }
+  el('actions').append(b)
+}
+function topology(hosts, rows) {
+  const names = Object.keys(hosts)
+  const forward = new Map(names.map(h=>[h,hosts[h].depends_on || []]))
+  const reverse = new Map(names.map(h=>[h,[]]))
+  for (const [h,deps] of forward) for (const d of deps) reverse.get(d).push(h)
+  const root = selected || names.find(h=>forward.get(h).length && reverse.get(h).length) ||
+    names.find(h=>forward.get(h).length)
+  el('topology').hidden = !names.some(h=>forward.get(h).length)
+  if (el('topology').hidden) return
+  const graph = el('graph')
+  const focus = graph.contains(document.activeElement) ? document.activeElement.dataset.node : null
+  graph.replaceChildren()
+  const observation = h => frozen ? rows.find(e=>e.host===h && e.task==='service') : data.latest[h].service
+  const now = frozen ? rows[0]?.at : Math.floor(Date.now()/1000)
+  function status(h) {
+    const row = observation(h)
+    if (!row) return 'unobserved'
+    const age = now - row.at
+    return age>180 || age<0 ? 'stale · '+row.result : row.result
+  }
+  function group(title, nodes, center=false) {
+    const box = document.createElement('div')
+    const label = document.createElement('label')
+    label.textContent = title
+    box.append(label)
+    if (!nodes.length) box.append(' · none')
+    for (const h of nodes) {
+      const b = document.createElement('button')
+      b.textContent = h
+      b.dataset.node = h
+      b.setAttribute('aria-pressed', String(center))
+      const state = status(h)
+      b.className = state==='active' ? 'good' : ['failed','inactive'].includes(state) ? 'warn' : ''
+      const sub = document.createElement('small')
+      sub.textContent = state
+      b.append(sub)
+      b.onclick = () => {
+        selected = h
+        draw()
+        graph.querySelector('[aria-pressed=true]').focus({preventScroll:true})
+      }
+      box.append(b)
+    }
+    graph.append(box)
+  }
+  function arrow(visible) {
+    const span = document.createElement('span')
+    span.textContent = visible ? '→' : ''
+    graph.append(span)
+  }
+  group('Direct callers',reverse.get(root))
+  arrow(reverse.get(root).length)
+  group('Selected service',[root],true)
+  arrow(forward.get(root).length)
+  group('Direct dependencies',forward.get(root))
+  if (focus) [...graph.querySelectorAll('button')].find(b=>b.dataset.node===focus)?.focus({preventScroll:true})
+  function reach(edges) {
+    const queue = [root], seen = new Set(queue)
+    for (const h of queue) for (const next of edges.get(h)) {
+      if (!seen.has(next)) { seen.add(next); queue.push(next) }
+    }
+    return queue.slice(1)
+  }
+  const failing = reach(forward).filter(h=>['failed','inactive'].includes(status(h)))
+  const affected = reach(reverse)
+  el('trace').textContent = 'Possible impact if '+root+' fails · '+(affected.join(', ') || 'no configured callers')+
+    '   /   Recent failed or inactive dependencies · '+(failing.join(', ') || 'none observed')
+}
+function draw() {
+  const {hosts, demo, events} = frozen || data
+  const scrub = el('replay')
+  scrub.max = events.length
+  if (!frozen) scrub.value = events.length
+  const rows = events.slice(events.length - Number(scrub.value))
+  el('status').textContent = frozen ? 'Replay · slide right for live' : 'Live'
+  el('mode').textContent = demo ? '●  Simulation' : '●  SSH · observation only'
+  el('intro').textContent = demo ? 'Scan three simulated hosts. Review the checkout failure, then approve or deny a recovery.' :
+    'Latest observations from MCP calls. Run investigate to refresh a host.'
+  const recent = rows.find(e=>['service','disk','load','containers','deployment'].includes(e.task))
+  el('route').textContent = recent ? recent.host+' / '+recent.task+' · '+recent.result : 'Waiting for a scan'
+  el('incidentPanel').hidden = !!frozen
+  const issues = el('issues')
+  issues.replaceChildren()
+  if (!frozen) {
+    if (!data.incidents.length) issues.textContent = 'No recorded incidents'
+    for (const item of data.incidents) {
+      const box = document.createElement('div')
+      box.className = 'issue' + (item.closed ? ' resolved' : '')
+      box.textContent = (item.closed ? 'Resolved' : 'Open')+' · '+item.host+' / '+item.metric+' · '+item.initial+' → '+item.latest
+      const details = document.createElement('small')
+      details.textContent = 'Opened '+new Date(item.opened*1000).toLocaleString()+' · '+item.samples+' observations · '+(item.closed ? 'Closed ' : 'Updated ')+new Date(item.updated*1000).toLocaleString()
+      box.append(details)
+      issues.append(box)
+    }
+  }
+  topology(hosts, rows)
+  const focusHost = document.activeElement?.dataset?.host
+  el('detail').hidden = !selected
+  el('fleet').replaceChildren()
+  for (const host of Object.keys(hosts)) {
+    const observation = key => frozen ? rows.find(e=>e.host===host && e.task===key) : data.latest[host][key]
+    const value = key => observation(key)?.result || '—'
+    const state = value('service')
+    const card = document.createElement('article')
+    card.style.setProperty('--tone', state === 'active' ? '#62e5cb' : state === '—' ? '#91adce' : '#ffac73')
+    card.innerHTML = '<b></b><strong></strong><div class="rack"><div class="tower"><i></i><i></i><i></i></div></div><footer></footer>'
+    card.querySelector('strong').textContent = host
+    card.querySelector('b').textContent = state
+    for (const [key,label] of [['disk','Root disk'],['load','1m load'],['containers','Containers']]) {
+      const metric = document.createElement('div')
+      metric.innerHTML = '<small>'+label+'</small>'
+      metric.append(value(key))
+      card.querySelector('footer').append(metric)
+    }
+    if (recent?.host===host) card.className = 'focus'
+    const stamp = document.createElement('time')
+    const at = observation('service')?.at
+    stamp.textContent = at ? 'Service · '+new Date(at*1000).toLocaleString() : 'Service not checked'
+    card.append(stamp)
+    if (observation('deployment')) {
+      const badge = document.createElement('time')
+      badge.textContent = 'Docker image · '+value('deployment')
+      badge.style.color = value('deployment')==='match' ? '#62e5cb' : '#ffac73'
+      card.append(badge)
+    }
+    card.tabIndex = 0
+    card.dataset.host = host
+    card.setAttribute('role','button')
+    card.setAttribute('aria-label','Inspect '+host)
+    card.setAttribute('aria-pressed',String(selected===host))
+    if (selected===host) {
+      card.classList.add('selected')
+      details(host, hosts[host], observation)
+    }
+    card.onclick = () => { selected = host; draw() }
+    card.onkeydown = e => {
+      if (e.key==='Enter' || e.key===' ') { e.preventDefault(); card.click() }
+    }
+    el('fleet').append(card)
+    if (focusHost === host) card.focus({preventScroll:true})
+  }
+  el('actions').replaceChildren()
+  if (demo && !frozen) {
+    button('Scan fleet','scan')
+    const pending = rows.find(e => e.task==='requested' && e.host==='checkout' &&
+      Date.now()/1000-e.at<300 && !rows.some(r=>r.ticket===e.ticket && ['approved','denied'].includes(r.task)))
+    if (pending) {
+      el('actions').append('Restart checkout · shop.service?')
+      button('Approve','approve/'+pending.ticket)
+      button('Deny','deny/'+pending.ticket)
+    } else if (data.latest.checkout.service?.result==='failed') {
+      button('Request checkout restart','request')
+    }
+  }
+  el('events').replaceChildren()
+  for (const e of rows) {
+    const li = document.createElement('li')
+    for (const v of [new Date(e.at*1000).toLocaleTimeString(),e.host,e.task,e.result+(e.ticket?' · '+e.ticket:'')]) {
+      const cell = document.createElement('span')
+      cell.textContent = v
+      li.append(cell)
+    }
+    el('events').append(li)
+  }
+}
+el('replay').oninput = e => {
+  frozen = e.target.value===e.target.max ? null : frozen || data
+  draw()
+}
+async function refresh() {
+  try {
+    data = typeof offline !== 'undefined' ? offline.read() : await (await fetch('/state')).json()
+    notifyChanges(data)
+    const key = data.events[0]?.id + ':' + Math.floor(Date.now()/5000)
+    if (!frozen && key!==last) { draw(); last=key }
+  } catch { el('mode').textContent = 'Disconnected'; last=null }
+}
+refresh()
+setInterval(refresh,1500)
+</script></html>
