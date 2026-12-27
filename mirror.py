@@ -94,6 +94,8 @@ class Mirror:
                          WHERE task IN ('approved','denied')""")
 
             db.executescript("""
+                CREATE TABLE IF NOT EXISTS event_actor(
+                    event_id INTEGER PRIMARY KEY, actor_uid INTEGER NOT NULL);
                 CREATE INDEX IF NOT EXISTS observations ON events(host,task,id);
                 CREATE TABLE IF NOT EXISTS incidents(
                     id INTEGER PRIMARY KEY, host TEXT, metric TEXT,
@@ -109,8 +111,10 @@ class Mirror:
     def record(self, host, task, result, ticket=None):
         with self.connect() as db:
             now = int(time.time())
-            db.execute("INSERT INTO events VALUES(NULL,?,?,?,?,?)",
-                       (now, host, task, str(result), ticket))
+            entry = db.execute("INSERT INTO events VALUES(NULL,?,?,?,?,?)",
+                               (now, host, task, str(result), ticket))
+            if getattr(self, "actor_uid", None) is not None:
+                db.execute("INSERT INTO event_actor VALUES(?,?)", (entry.lastrowid, self.actor_uid))
             if task not in ("service", "disk"):
                 return
             # Missing evidence never resolves an existing incident.
@@ -179,7 +183,8 @@ class Mirror:
     def history(self):
         with self.connect() as db:
             db.row_factory = sqlite3.Row
-            return [dict(row) for row in db.execute("SELECT * FROM events ORDER BY id DESC LIMIT 200")]
+            return [dict(row) for row in db.execute("""SELECT events.*, actor_uid FROM events
+                LEFT JOIN event_actor ON event_id=events.id ORDER BY events.id DESC LIMIT 200""")]
 
     def probe(self, host, task):
         service = self.hosts[host]["service"]
@@ -432,70 +437,87 @@ class Mirror:
         return outcome
 
 
-def serve(engine):
+def dispatch(engine, operation, *args):
+    """The same fixed set of operations backs both MCP transports."""
+    operations = {
+        "inventory": lambda: {"demo": engine.demo, "hosts": engine.hosts},
+        "diagnose": engine.check, "investigate": engine.investigate,
+        "analyze_impact": engine.impact, "check_rollout": engine.rollout,
+        "request_container_start": engine.request_start,
+        "verify_deployment": engine.deployment, "request_restart": engine.request,
+        "timeline": engine.history, "incidents": engine.incidents,
+        "request_rollback": lambda host: rollback.Rollback(engine, host, ssh).request(),
+        "verify_rollback": lambda host, ticket: rollback.Rollback(engine, host, ssh).verify(ticket),
+    }
+    return operations[operation](*args)
+
+
+def serve(engine=None, *, remote=None):
     from mcp.server.fastmcp import FastMCP
     from typing import Literal
     app = FastMCP("SSH AI Mirror")
 
+    call = remote if remote is not None else lambda op, *args: dispatch(engine, op, *args)
+
     @app.tool()
     def inventory() -> dict:
         """List configured host aliases, units and policy."""
-        return {"demo": engine.demo, "hosts": engine.hosts}
+        return call("inventory")
 
     @app.tool()
     def diagnose(host: str, metric: Literal["disk", "load", "containers", "service"]) -> str:
         """Read root disk use, one-minute load, running Docker count or systemd state."""
-        return engine.check(host, metric)
+        return call("diagnose", host, metric)
 
     @app.tool()
     def investigate(host: str) -> dict:
         """Collect service and resource evidence for an incident."""
-        return engine.investigate(host)
+        return call("investigate", host)
 
     @app.tool()
     def analyze_impact(host: str) -> dict:
         """Trace dependencies and possible consumers using stored observations only."""
-        return engine.impact(host)
+        return call("analyze_impact", host)
 
     @app.tool()
     def request_rollback(host: str) -> dict:
         """Queue a pinned Kubernetes image rollback for independent operator review."""
-        return rollback.Rollback(engine, host, ssh).request()
+        return call("request_rollback", host)
 
     @app.tool()
     def verify_rollback(host: str, ticket: str) -> str:
         """Check rollout convergence for the exact acknowledged rollback generation."""
-        return rollback.Rollback(engine, host, ssh).verify(ticket)
+        return call("verify_rollback", host, ticket)
 
     @app.tool()
     def check_rollout(host: str) -> dict:
         """Read replica convergence for one configured Kubernetes deployment."""
-        return engine.rollout(host)
+        return call("check_rollout", host)
 
     @app.tool()
     def request_container_start(host: str) -> dict:
         """Queue an exited container for review. Does not start it."""
-        return engine.request_start(host)
+        return call("request_container_start", host)
 
     @app.tool()
     def verify_deployment(host: str) -> dict:
         """Compare an explicitly configured Docker container to its expected local image ID."""
-        return engine.deployment(host)
+        return call("verify_deployment", host)
 
     @app.tool()
     def request_restart(host: str) -> str:
         """Queue a five-minute request for operator review. Does not execute."""
-        return engine.request(host)
+        return call("request_restart", host)
 
     @app.tool()
     def timeline() -> list[dict]:
         """Return the most recent 200 audit events, newest first."""
-        return engine.history()
+        return call("timeline")
 
     @app.tool()
     def incidents() -> list[dict]:
         """List up to 100 incidents, unresolved first. Missing evidence is not recovery."""
-        return engine.incidents()
+        return call("incidents")
 
     app.run()
 

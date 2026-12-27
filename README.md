@@ -1,5 +1,7 @@
 # SSH AI Mirror MCP
 
+[Linux team mode](TEAM.md) supports separate viewer, requester and reviewer accounts using a local broker. Standalone mode remains the default.
+
 [Download the standalone demo](https://raw.githubusercontent.com/scalingwolf/ssh-aimirror-mcp/main/docs/index.html) by saving the linked file as HTML and opening it locally in a modern browser. No installation or network connection is required after download. Reload to reset the simulation.
 
 Watch an AI assistant investigate a Linux service, review its proposed restart and check the result. Run the demo without a model, keys or servers.

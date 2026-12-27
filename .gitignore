@@ -6,3 +6,6 @@ __pycache__/
 .env*
 hosts*.json
 !hosts.example.json
+
+roles.json
+*.sock

@@ -1,6 +1,6 @@
 # Preview security boundaries
 
-This is a single-operator tool. Use only with trusted local processes and a trusted SSH configuration. An agent with shell access as the operator could invoke the CLI, edit files or use SSH directly. CLI approval separates the MCP interface from the decision, but cannot isolate users sharing an OS account. Keep mutations disabled in that environment.
+Standalone mode is for a single operator. For the optional Linux broker, see [team mode](TEAM.md). Use only with trusted local processes and a trusted SSH configuration. An agent with shell access as the operator could invoke the CLI, edit files or use SSH directly. CLI approval separates the MCP interface from the decision, but cannot isolate users sharing an OS account. Keep mutations disabled in that environment.
 
 Live HTTP is loopback-only and exposes history to local processes. Never proxy it publicly. Only the simulator accepts HTTP actions. Use a private MIRROR_HOME directory. SQLite history contains aliases, units, tickets and observations, grows until archived by the operator and is editable by the owner. It is not tamper-evident. Live readings persist without expiry. Replay uses the latest 200 events and may show missing or stale data.
 
