@@ -8,10 +8,24 @@ with tempfile.TemporaryDirectory() as d:
    t=b.new_page()
    t.set_default_timeout(4000)
    t.on('pageerror',lambda e:print(e))
+   t.add_init_script('''window.alertLog = []
+   window.Notification = class {
+     static async requestPermission() { return 'granted' }
+     constructor(title) { window.alertLog.push(title) }
+   }''')
    t.goto('http://127.0.0.1:8787')
+   t.get_by_text('Scan fleet',exact=True).wait_for()
+   t.locator('#alerts').click()
+   t.locator('#layout').click()
+   t.locator('#angle').press('ArrowRight')
+   t.get_by_role('button',name='Inspect checkout').click()
+   assert t.locator('#alias').inner_text() == 'checkout'
    for label in ['Scan fleet','Request checkout restart','Deny','Request checkout restart','Approve']:
     t.get_by_text(label,exact=True).click()
    t.get_by_text('verified',exact=True).first.wait_for()
+   assert t.evaluate('window.alertLog') == ['Demo · Incident opened', 'Demo · Incident resolved']
+   assert 'mismatch' in t.locator('#metrics').inner_text()
+   t.locator('#layout').click()
    assert 'Resolved' in t.locator('#issues').inner_text()
    assert 'Docker image · mismatch' in t.locator('#fleet').inner_text()
    assert t.locator('article b').all_text_contents()==['active']*3

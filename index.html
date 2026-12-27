@@ -30,9 +30,34 @@ article.focus{border-color:var(--tone)}article.focus:after{content:"";position:a
 article time{display:block;font:12px monospace;margin-top:14px}#issues{display:grid;gap:8px}
 .issue{background:#142131;border-left:3px solid #ffac73;padding:14px;border-radius:5px;overflow-wrap:anywhere}
 .resolved{border-color:#62e5cb}.issue small{margin:6px 0 0}#issues:empty{display:none}
+#controls{margin:18px 0;gap:10px}
+#controls button{background:#192d44;color:#bbe9ea;border:1px solid #304962}
+#controls button[aria-pressed=true]{color:#66ebcf;border-color:#66ebcf}
+#controls span{font-size:13px;color:#bfd1e8}
+#detail{border:1px solid #31455e;border-radius:16px;padding:18px;margin:16px 0;background:#101c2d;overflow-wrap:anywhere}
+#detail h2{margin:0 0 8px}#detail p{margin:8px 0}
+#metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(138px,1fr));gap:10px}
+#metrics div{background:#17283d;border-radius:10px;padding:12px}
+#metrics small{margin:5px 0}
+article{cursor:pointer}article.selected{outline:2px solid #86b9ff;outline-offset:2px}
+#fleet.spatial{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:10px;padding:18px 12px;background:radial-gradient(#355069 1px,transparent 1px) 0 0/18px 18px,#0d1624;border-radius:16px}
+.spatial article{background:#0e2033e0;min-width:0;margin:30px 0 0;padding:14px}
+.spatial .tower{transform:rotateX(-26deg) rotateY(var(--angle,42deg)) scale(.8)}
+.spatial article:hover .tower{transform:rotateX(-30deg) rotateY(calc(var(--angle,42deg) + 24deg)) scale(.9)}
+.spatial footer,.spatial article time{display:none}
+.spatial article b{float:none;display:block}
+.spatial .rack{height:132px}
+#angle{max-width:120px;vertical-align:middle;accent-color:#65e1cd}
+@media(max-width:480px){#fleet.spatial{grid-template-columns:1fr}}
 </style>
 <header><strong>◈ &nbsp; SSH AI Mirror</strong><span id="mode">Connecting…</span></header>
 <h1>Infrastructure</h1><p id="intro"></p>
+<section id="controls">
+<button id="layout" aria-pressed="false">3D map</button>
+<label id="rotate" hidden>Rotate <input type="range" id="angle" min="-65" max="65" value="42"></label>
+<button id="alerts" aria-pressed="false">Enable alerts</button>
+<span id="message" role="status">Select a rack for details</span>
+</section>
 <div id="hub">
 <svg viewBox="0 0 64 64" aria-hidden="true">
 <path fill="#5ee0c6" d="M3 4 23 16 32 13 41 16 61 4 56 33 32 61 8 33Z"/>
@@ -41,6 +66,8 @@ article time{display:block;font:12px monospace;margin-top:14px}#issues{display:g
 <path fill="#081522" d="M12 25 26 30 26 35 18 33ZM52 25 38 30 38 35 46 33ZM26 46H38L32 53Z"/>
 </svg><div><small>SSH AI MIRROR · LAST OBSERVATION</small><em id="route">Waiting for a scan</em></div></div>
 <section id="fleet"></section><nav id="actions"></nav>
+<div id="detail" hidden><button id="close" style="float:right">Close</button><h2 id="alias"></h2>
+<p id="unit"></p><div id="metrics"></div><p id="note"></p></div>
 <div id="incidentPanel"><h2>Incidents</h2><div id="issues"></div></div>
 <section><h2>Activity</h2><label for="replay" id="status">Live</label><input id="replay" type="range" min="0" max="0" value="0"></section>
 <ol id="events"></ol><script src="app.js"></script></html>

@@ -1,5 +1,60 @@
 const el = id => document.getElementById(id)
-let data, frozen, last
+let data, frozen, last, selected, previous
+let alertsOn = false
+el('layout').onclick = () => {
+  const on = el('fleet').classList.toggle('spatial')
+  el('layout').setAttribute('aria-pressed', String(on))
+  el('rotate').hidden = !on
+}
+el('angle').oninput = e => el('fleet').style.setProperty('--angle', e.target.value+'deg')
+el('alerts').onclick = async () => {
+  if (!alertsOn && (!('Notification' in window) || await Notification.requestPermission() !== 'granted')) {
+    el('message').textContent = 'Notifications unavailable. Check browser permissions.'
+    return
+  }
+  alertsOn = !alertsOn
+  previous = null
+  el('alerts').textContent = alertsOn ? 'Disable alerts' : 'Enable alerts'
+  el('alerts').setAttribute('aria-pressed', String(alertsOn))
+  el('message').textContent = alertsOn ? 'New incident changes only · keep this tab open' : 'Alerts off'
+  if (alertsOn && data) notifyChanges(data)
+}
+function notifyChanges(snapshot) {
+  if (!alertsOn) return
+  const next = new Map(snapshot.incidents.map(item=>[item.id, Boolean(item.closed)]))
+  if (previous) {
+    for (const item of snapshot.incidents) {
+      if (previous.get(item.id) === Boolean(item.closed)) continue
+      if (item.closed && !previous.has(item.id)) continue
+      try {
+        new Notification((snapshot.demo ? 'Demo · ' : '') + (item.closed ? 'Incident resolved' : 'Incident opened'),
+          {body: item.host+' · '+item.metric+' · '+item.latest, tag:'mirror-'+item.id})
+      } catch {
+        el('message').textContent = 'This browser cannot display notifications'
+      }
+    }
+  }
+  previous = next
+}
+el('close').onclick = () => { selected = null; draw() }
+function details(host, spec, observation) {
+  el('alias').textContent = host
+  el('unit').textContent = spec.service + (spec.container ? ' · Docker / '+spec.container : '') +
+    (spec.kubernetes ? ' · '+Object.values(spec.kubernetes).join(' / ') : '')
+  el('metrics').replaceChildren()
+  for (const key of ['service','disk','load','containers','deployment','rollout']) {
+    const row = observation(key)
+    if (!row) continue
+    const tile = document.createElement('div')
+    const title = document.createElement('small')
+    title.textContent = key
+    const stamp = document.createElement('small')
+    stamp.textContent = new Date(row.at*1000).toLocaleString()
+    tile.append(title,row.result,stamp)
+    el('metrics').append(tile)
+  }
+  el('note').textContent = frozen ? 'Replay · recent events only' : 'Latest observations · check each timestamp before acting'
+}
 function button(title, path) {
   const b = document.createElement('button')
   b.textContent = title
@@ -40,6 +95,8 @@ function draw() {
       issues.append(box)
     }
   }
+  const focusHost = document.activeElement?.dataset?.host
+  el('detail').hidden = !selected
   el('fleet').replaceChildren()
   for (const host of Object.keys(hosts)) {
     const observation = key => frozen ? rows.find(e=>e.host===host && e.task===key) : data.latest[host][key]
@@ -67,7 +124,21 @@ function draw() {
       badge.style.color = value('deployment')==='match' ? '#62e5cb' : '#ffac73'
       card.append(badge)
     }
+    card.tabIndex = 0
+    card.dataset.host = host
+    card.setAttribute('role','button')
+    card.setAttribute('aria-label','Inspect '+host)
+    card.setAttribute('aria-pressed',String(selected===host))
+    if (selected===host) {
+      card.classList.add('selected')
+      details(host, hosts[host], observation)
+    }
+    card.onclick = () => { selected = host; draw() }
+    card.onkeydown = e => {
+      if (e.key==='Enter' || e.key===' ') { e.preventDefault(); card.click() }
+    }
     el('fleet').append(card)
+    if (focusHost === host) card.focus({preventScroll:true})
   }
   el('actions').replaceChildren()
   if (demo && !frozen) {
@@ -100,6 +171,7 @@ el('replay').oninput = e => {
 async function refresh() {
   try {
     data = await (await fetch('/state')).json()
+    notifyChanges(data)
     const key = data.events[0]?.id + ':' + Math.floor(Date.now()/5000)
     if (!frozen && key!==last) { draw(); last=key }
   } catch { el('mode').textContent = 'Disconnected'; last=null }

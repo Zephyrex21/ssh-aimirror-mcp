@@ -151,3 +151,9 @@ python mirror.py approve-start TICKET HOST CONTAINER_ID --config hosts.json
 ```
 
 Approval consumes the ticket and checks the target again before starting by full ID. Replaced containers, unexpected images and changed state cancel the attempt. A verified result means that the same container was observed running immediately afterward. Check application health separately. For unknown outcomes inspect the host before any further request. No image pull, container recreation, stop or rollback is performed.
+
+## Inspect hosts and receive local alerts
+
+Select a rack with the mouse, Enter or Space to see per-metric timestamps and configured workloads. Switch to 3D map and use Rotate to turn the racks. Links represent the observer and configured hosts, not discovered traffic.
+
+Enable alerts asks for desktop notification permission on supported browsers. This tab compares successive live incident snapshots and reports newly opened incidents and observed recoveries. It skips historical entries when first enabled. Notifications may display host aliases and readings on the lock screen. Reloading disables alerts. Notifications are best effort, including while viewing replay. They require an open tab and can miss changes between polls or beyond the 100-incident window.
