@@ -15,7 +15,7 @@ import mirror
 import rollback
 
 PASSIVE = {"inventory": 0, "analyze_impact": 1, "timeline": 0, "incidents": 0}
-ACTIVE = {"diagnose": 2, "investigate": 1, "check_rollout": 1, "verify_deployment": 1,
+ACTIVE = {"cloud_status": 1, "diagnose": 2, "investigate": 1, "check_rollout": 1, "verify_deployment": 1,
           "verify_rollback": 2}
 REQUEST = {"request_restart": 1, "request_container_start": 1, "request_rollback": 1}
 DECISIONS = {"service": "requested", "container": "start requested", "rollback": "rollback requested"}

@@ -49,6 +49,7 @@ Ask the assistant to investigate checkout, compare it with edge, and request a r
 | Tool | Output |
 |---|---|
 | inventory | Host aliases, service units and restart policy |
+| cloud_status | Read configured AWS, Azure or GCP VM state on demand |
 | investigate | Unit state, root disk usage and one-minute load |
 | diagnose | One metric, including optional running Docker count |
 | request_restart | A five-minute review ticket for an inactive or failed unit |
@@ -217,3 +218,21 @@ python mirror.py approve-rollback TICKET HOST RESOURCE_VERSION --config hosts.js
 Approval is single-use. A changed resource version cancels before dispatch, even for status-only changes. A JSON Patch tests identity, version, container name and source image together with the image replacement. No automatic retry. If the outcome is unknown, inspect the live Deployment and events before doing anything else.
 
 Submitted means the API acknowledged the expected image and next generation. Call verify_rollback with host and ticket until ready, or investigate if pending persists. Changed indicates the expected rollout is no longer current. An identity or policy mismatch returns a tool error. Ready indicates controller convergence only. Verify application health independently.
+
+## Optional cloud VM status
+
+Use cloud_status with a host alias to query one configured VM independently of SSH. Only explicit calls trigger provider requests. Scans, monitoring and the simulator never poll cloud APIs. In team mode a requester or reviewer can run this probe. Select the host in the dashboard to see the last observation and its timestamp.
+
+Example host records (replace these placeholders with your own targets):
+
+```json
+{
+  "aws-shop": {"service":"shop.service","cloud":{"provider":"aws","profile":"stage","region":"ap-south-1","instance":"i-0123456789abcdef0"}},
+  "azure-shop": {"service":"shop.service","cloud":{"provider":"azure","subscription":"00000000-0000-0000-0000-000000000000","group":"preview","instance":"shop"}},
+  "gcp-shop": {"service":"shop.service","cloud":{"provider":"gcp","project":"demo-shop","zone":"us-central1-a","instance":"shop"}}
+}
+```
+
+Install the corresponding AWS CLI v2, Azure CLI or Google Cloud CLI on the MCP machine or team broker. Use a dedicated noninteractive read-only identity and trusted local CLI installation and configuration. Verify the AWS profile account, Azure subscription and GCP project independently. Do not store credentials in the host file. All team members can see configured target identifiers.
+
+The probe returns the provider and normalized power state. Unavailable means missing CLI, failed authentication, timeout, unsupported response or other lookup failure. The tool neither changes VM state nor determines application readiness. Cloud calls can incur provider charges. Only simulated CLI responses have been tested.

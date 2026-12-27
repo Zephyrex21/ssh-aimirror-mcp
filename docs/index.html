@@ -183,7 +183,7 @@ function details(host, spec, observation) {
   el('unit').textContent = spec.service + (spec.container ? ' · Docker / '+spec.container : '') +
     (spec.kubernetes ? ' · '+Object.values(spec.kubernetes).join(' / ') : '')
   el('metrics').replaceChildren()
-  for (const key of ['service','disk','load','containers','deployment','rollout']) {
+  for (const key of ['service','disk','load','containers','deployment','rollout','cloud']) {
     const row = observation(key)
     if (!row) continue
     const tile = document.createElement('div')

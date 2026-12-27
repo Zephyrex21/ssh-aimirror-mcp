@@ -138,7 +138,7 @@ class Tests(unittest.TestCase):
             async with stdio_client(params) as streams, ClientSession(*streams) as client:
                 await client.initialize()
                 names = {t.name for t in (await client.list_tools()).tools}
-                self.assertEqual(names, {"inventory", "request_rollback", "verify_rollback", "analyze_impact", "check_rollout", "request_container_start", "verify_deployment", "incidents", "diagnose", "request_restart", "timeline", "investigate"})
+                self.assertEqual(names, {"inventory", "cloud_status", "request_rollback", "verify_rollback", "analyze_impact", "check_rollout", "request_container_start", "verify_deployment", "incidents", "diagnose", "request_restart", "timeline", "investigate"})
                 result = await client.call_tool("investigate", {"host": "checkout"})
                 self.assertFalse(result.isError)
                 analysis = await client.call_tool("analyze_impact", {"host": "edge"})

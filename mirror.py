@@ -1,6 +1,7 @@
 """Fixed operations for a single trusted local operator."""
 import argparse
 import rollback
+import cloud_vm
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
@@ -66,7 +67,8 @@ class Mirror:
         for host, spec in self.hosts.items():
             if (not re.fullmatch(NAME, host) or not isinstance(spec, dict)
                     or set(spec) - {"service", "restart", "container", "expected_image",
-                                       "allow_start", "kubernetes", "depends_on", "rollback"}
+                                       "allow_start", "kubernetes", "depends_on", "rollback", "cloud"}
+                    or ("cloud" in spec and not cloud_vm.valid(spec["cloud"]))
                     or ("rollback" in spec and ("kubernetes" not in spec or not rollback.valid(spec["rollback"])))
                     or type(spec.get("allow_start", False)) is not bool
                     or (spec.get("allow_start") and "container" not in spec)
@@ -150,7 +152,7 @@ class Mirror:
             latest = {}
             for host in self.hosts:
                 latest[host] = {}
-                for metric in ("service", *PROBES, "deployment", "rollout"):
+                for metric in ("service", *PROBES, "deployment", "rollout", "cloud"):
                     row = db.execute("SELECT * FROM events WHERE host=? AND task=? "
                                      "ORDER BY id DESC LIMIT 1", (host, metric)).fetchone()
                     if row:
@@ -322,6 +324,15 @@ class Mirror:
                     guidance="Check failed dependencies first. Refresh stale or missing evidence. "
                              "Configured links alone cannot establish cause or actual impact.")
 
+    def cloud_status(self, host):
+        spec = self.hosts.get(host, {}).get("cloud")
+        if self.demo or not spec:
+            raise ValueError("Cloud check disabled")
+        self.record(host, "checking", "cloud")
+        state = cloud_vm.status(spec)
+        self.record(host, "cloud", state)
+        return {"provider": spec["provider"], "state": state}
+
     def investigate(self, host):
         readings = {key: self.check(host, key) for key in ("service", "disk", "load")}
         spec = self.hosts[host]
@@ -440,6 +451,7 @@ class Mirror:
 def dispatch(engine, operation, *args):
     """The same fixed set of operations backs both MCP transports."""
     operations = {
+        "cloud_status": engine.cloud_status,
         "inventory": lambda: {"demo": engine.demo, "hosts": engine.hosts},
         "diagnose": engine.check, "investigate": engine.investigate,
         "analyze_impact": engine.impact, "check_rollout": engine.rollout,
@@ -468,6 +480,11 @@ def serve(engine=None, *, remote=None):
     def diagnose(host: str, metric: Literal["disk", "load", "containers", "service"]) -> str:
         """Read root disk use, one-minute load, running Docker count or systemd state."""
         return call("diagnose", host, metric)
+
+    @app.tool()
+    def cloud_status(host: str) -> dict:
+        """Read the configured VM power state using a local provider CLI."""
+        return call("cloud_status", host)
 
     @app.tool()
     def investigate(host: str) -> dict:
