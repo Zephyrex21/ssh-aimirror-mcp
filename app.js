@@ -239,11 +239,28 @@ el('replay').oninput = e => {
 }
 async function refresh() {
   try {
-    data = typeof offline !== 'undefined' ? offline.read() : await (await fetch('/state')).json()
+    if (typeof offline !== 'undefined') data = offline.read()
+    else {
+      const response = await fetch('/state', {redirect:'error',cache:'no-store',signal:AbortSignal.timeout(8000)})
+      if (!response.ok) throw new Error('Session unavailable')
+      data = await response.json()
+    }
     notifyChanges(data)
     const key = data.events[0]?.id + ':' + Math.floor(Date.now()/5000)
     if (!frozen && key!==last) { draw(); last=key }
-  } catch { el('mode').textContent = 'Disconnected'; last=null }
+  } catch {
+    if (typeof offline === 'undefined') {
+      document.body.textContent = 'Session unavailable. Sign in again or check the connection, then reload.'
+      clearInterval(refreshTimer)
+      data = frozen = null
+    }
+  }
 }
-refresh()
-setInterval(refresh,1500)
+let refreshing = false
+async function poll() {
+  if (refreshing) return
+  refreshing = true
+  try { await refresh() } finally { refreshing = false }
+}
+const refreshTimer = setInterval(poll,1500)
+poll()

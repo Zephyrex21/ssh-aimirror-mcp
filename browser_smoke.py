@@ -42,6 +42,9 @@ with tempfile.TemporaryDirectory() as d:
    t.locator('#replay').press('End')
    t.set_viewport_size({'width':360,'height':760})
    assert t.evaluate('document.body.scrollWidth<=innerWidth')
+   t.route('**/state', lambda route: route.fulfill(status=403,body='Denied'))
+   t.get_by_text('Session unavailable.',exact=False).wait_for(timeout=6500)
+   assert t.locator('#fleet').count()==0
    print('UI passed')
  finally:
   p.terminate();p.wait()

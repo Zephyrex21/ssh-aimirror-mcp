@@ -236,3 +236,25 @@ Example host records (replace these placeholders with your own targets):
 Install the corresponding AWS CLI v2, Azure CLI or Google Cloud CLI on the MCP machine or team broker. Use a dedicated noninteractive read-only identity and trusted local CLI installation and configuration. Verify the AWS profile account, Azure subscription and GCP project independently. Do not store credentials in the host file. All team members can see configured target identifiers.
 
 The probe returns the provider and normalized power state. Unavailable means missing CLI, failed authentication, timeout, unsupported response or other lookup failure. The tool neither changes VM state nor determines application readiness. Cloud calls can incur provider charges. Only simulated CLI responses have been tested.
+
+## Read-only dashboard behind enterprise SSO
+
+Use the dedicated Linux sso-dashboard mode behind an existing trusted authentication proxy. The proxy handles sign-in, MFA, logout and session expiry. Mirror does not implement an OIDC or SAML login flow. The standalone dashboard remains unauthenticated and must never be reverse proxied.
+
+1. Use a dedicated HTTPS origin at the site root. Configure the proxy to require an authenticated session for every path, including /state and /app.js. Disable proxy caching. Use one trusted issuer and a stable, unique user identifier.
+2. Generate a private random 32-byte proxy credential encoded as 64 lowercase hexadecimal characters. Store it outside the repository in the proxy secret store and the dashboard policy. Never send it to the browser. Use this JSON structure with real values replacing placeholders.
+
+```json
+{"proxy_key":"REPLACE_WITH_64_LOWERCASE_HEX_CHARACTERS","subjects":["user-1","user-2"]}
+```
+
+3. Make the file owned by the dashboard account, mode 0600, in a protected directory. Start the dashboard with the same configuration and state as the standalone monitor. Do not share team broker credentials with the web process.
+
+```sh
+python mirror.py sso-dashboard --config hosts.json --sso-policy /private/sso.json --port 8787
+```
+
+4. Forward to 127.0.0.1:8787 on the same machine. Overwrite Host with 127.0.0.1:8787. Strip all incoming X-Mirror-Key and X-Mirror-Subject headers and set exactly one of each from the proxy secret and the authenticated subject respectively. Never accept these values from browser input. Return 401 or 403 for expired API sessions.
+5. Confirm direct requests to the backend return 403. Verify a permitted user can see the dashboard and an unlisted user cannot. Remove a user by replacing the policy atomically. The next request rechecks access.
+
+Every permitted subject can view the whole configured fleet. No web approvals or live actions are available. Ticket IDs and host policy details are filtered. Browser notifications and previously displayed data cannot be revoked retroactively. Test with your own identity provider before any rollout.

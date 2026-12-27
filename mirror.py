@@ -541,13 +541,18 @@ def serve(engine=None, *, remote=None):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("mode", choices=["approve-rollback", "deny-rollback", "approve-start", "deny-start", "monitor", "scan", "mcp", "dashboard", "approve", "deny"])
+    parser.add_argument("mode", choices=["sso-dashboard", "approve-rollback", "deny-rollback", "approve-start", "deny-start", "monitor", "scan", "mcp", "dashboard", "approve", "deny"])
     parser.add_argument("decision", nargs="*")
     parser.add_argument("--config", type=Path)
     parser.add_argument("--port", type=int, default=8787)
     parser.add_argument("--interval", type=int, default=60)
     parser.add_argument("--containers", action="store_true")
+    parser.add_argument("--sso-policy", type=Path)
     args = parser.parse_args()
+    if args.mode == "sso-dashboard" and (not args.config or not args.sso_policy):
+        parser.error("sso-dashboard requires --config and --sso-policy")
+    if args.sso_policy and args.mode != "sso-dashboard":
+        parser.error("--sso-policy requires sso-dashboard")
     engine = Mirror(args.config)
     if args.mode == "mcp":
         serve(engine)
@@ -555,9 +560,9 @@ if __name__ == "__main__":
         print(json.dumps(engine.scan(args.containers)))
     elif args.mode == "monitor":
         engine.monitor(args.interval, args.containers)
-    elif args.mode == "dashboard":
+    elif args.mode in ("dashboard", "sso-dashboard"):
         from web import dashboard
-        dashboard(engine, args.port)
+        dashboard(engine, args.port, args.sso_policy)
     else:
         if len(args.decision) != 3:
             parser.error("Expected TICKET HOST and UNIT, CONTAINER_ID or RESOURCE_VERSION")

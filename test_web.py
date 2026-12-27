@@ -13,7 +13,7 @@ class WebTests(unittest.TestCase):
     def start(self, *args):
         root = tempfile.TemporaryDirectory()
         self.addCleanup(root.cleanup)
-        proc = subprocess.Popen([sys.executable, "mirror.py", "dashboard", "--port", "18787", *args],
+        proc = subprocess.Popen([sys.executable, "mirror.py", "sso-dashboard" if "--sso-policy" in args else "dashboard", "--port", "18787", *args],
                                 env=dict(os.environ, MIRROR_HOME=root.name),
                                 stderr=subprocess.DEVNULL)
         self.addCleanup(proc.wait, 3)
@@ -22,7 +22,7 @@ class WebTests(unittest.TestCase):
             if proc.poll() is not None:
                 self.fail("Dashboard stopped")
             try:
-                self.get("/")
+                self.get("/", headers=getattr(self, "initial_headers", None))
                 return
             except OSError:
                 time.sleep(.05)
@@ -55,3 +55,40 @@ class WebTests(unittest.TestCase):
         with self.assertRaises(HTTPError) as err:
             self.post("/scan")
         self.assertEqual(err.exception.code, 403)
+
+    def sso(self):
+        from pathlib import Path
+        import secrets
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        path = Path(folder.name)/"sso.json"
+        key = secrets.token_hex(32)
+        path.write_text(json.dumps({"proxy_key":key, "subjects":["user-1"]}))
+        path.chmod(0o600)
+        self.initial_headers = {"X-Mirror-Key":key, "X-Mirror-Subject":"user-1"}
+        self.start("--config", "hosts.example.json", "--sso-policy", str(path))
+        return path
+
+    def test_sso_rejects_direct_and_spoofed_access(self):
+        self.sso()
+        for route in ["/", "/state", "/app.js"]:
+            for headers in [{}, {"X-Mirror-Subject":"user-1"},
+                            {**self.initial_headers, "X-Mirror-Key":"invalid"},
+                            {**self.initial_headers, "X-Mirror-Subject":"user-2"}]:
+                with self.assertRaises(HTTPError) as exc:
+                    self.get(route, headers=headers)
+                self.assertEqual(exc.exception.code, 403)
+        with self.assertRaises(HTTPError):
+            self.get("/scan", "POST", {**self.initial_headers,"X-Demo":"1"})
+
+    def test_sso_revoke(self):
+        path = self.sso()
+        state = json.loads(self.get("/state", headers=self.initial_headers))
+        self.assertFalse(state["demo"])
+        self.assertNotIn("restart", str(state["hosts"]))
+        path.write_text(path.read_text().replace("user-1","user-2"))
+        with self.assertRaises(HTTPError):
+            self.get("/state", headers=self.initial_headers)
+        path.unlink()
+        with self.assertRaises(HTTPError):
+            self.get("/state", headers=self.initial_headers)
