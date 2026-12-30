@@ -541,6 +541,7 @@ def serve(engine=None, *, remote=None):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
+    parser.add_argument("--version", action="version", version="0.1.0")
     parser.add_argument("mode", choices=["sso-dashboard", "approve-rollback", "deny-rollback", "approve-start", "deny-start", "monitor", "scan", "mcp", "dashboard", "approve", "deny"])
     parser.add_argument("decision", nargs="*")
     parser.add_argument("--config", type=Path)

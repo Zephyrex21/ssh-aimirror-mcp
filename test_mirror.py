@@ -2,6 +2,7 @@ import asyncio
 import json
 import os
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -21,6 +22,19 @@ class Tests(unittest.TestCase):
         path = self.root / "hosts.json"
         path.write_text(json.dumps({"shop": {"service": unit, "restart": restart}}))
         return Mirror(path, self.root)
+
+    def test_version_does_not_require_config_or_create_state(self):
+        state = self.root / "unused-state"
+        result = subprocess.run(
+            [sys.executable, str(Path(__file__).with_name("mirror.py")),
+             "--version", "--config", str(self.root / "missing.json")],
+            env={**os.environ, "MIRROR_HOME": str(state)},
+            capture_output=True, text=True, check=False,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, "0.1.0\n")
+        self.assertEqual(result.stderr, "")
+        self.assertFalse(state.exists())
 
     def test_policy(self):
         with self.assertRaises(ValueError):
