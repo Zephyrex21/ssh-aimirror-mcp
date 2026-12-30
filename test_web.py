@@ -49,6 +49,21 @@ class WebTests(unittest.TestCase):
         with self.assertRaises(HTTPError):
             self.post("/approve/"+ticket)
 
+    def test_port_in_use_names_port_and_suggests_option(self):
+        root = tempfile.TemporaryDirectory()
+        self.addCleanup(root.cleanup)
+        self.start()
+        result = subprocess.run(
+            [sys.executable, "mirror.py", "dashboard", "--port", "18787"],
+            env=dict(os.environ, MIRROR_HOME=root.name),
+            capture_output=True, text=True, timeout=10)
+        self.assertNotEqual(result.returncode, 0)
+        output = (result.stdout + result.stderr).strip()
+        self.assertNotIn("Traceback", output)
+        self.assertEqual(len(output.splitlines()), 1, output)
+        self.assertIn("18787", output)
+        self.assertIn("--port", output)
+
     def test_live(self):
         self.start("--config", "hosts.example.json")
         self.assertFalse(json.loads(self.get("/state"))["demo"])

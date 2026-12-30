@@ -1,3 +1,4 @@
+import errno
 import os
 import re
 import hmac
@@ -34,6 +35,10 @@ def authorized(headers, path):
                 and users[0] in config["subjects"])
     except (ValueError, OSError, TypeError, RecursionError):
         return False
+
+
+class PortInUseError(RuntimeError):
+    """Raised when the dashboard cannot bind its port."""
 
 
 def dashboard(engine, port, sso_policy=None):
@@ -99,4 +104,10 @@ def dashboard(engine, port, sso_policy=None):
                 return self.send_error(409, str(exc))
             self.reply(b'{}')
 
-    HTTPServer(("0.0.0.0" if engine.demo and os.getenv("DEMO_CONTAINER") == "1" else "127.0.0.1", port), Handler).serve_forever()
+    try:
+        server = HTTPServer(("0.0.0.0" if engine.demo and os.getenv("DEMO_CONTAINER") == "1" else "127.0.0.1", port), Handler)
+    except OSError as exc:
+        if exc.errno == errno.EADDRINUSE:
+            raise PortInUseError(f"Port {port} is already in use. Choose another port with --port.") from None
+        raise
+    server.serve_forever()
