@@ -562,8 +562,11 @@ if __name__ == "__main__":
     elif args.mode == "monitor":
         engine.monitor(args.interval, args.containers)
     elif args.mode in ("dashboard", "sso-dashboard"):
-        from web import dashboard
-        dashboard(engine, args.port, args.sso_policy)
+        from web import PortInUseError, dashboard
+        try:
+            dashboard(engine, args.port, args.sso_policy)
+        except PortInUseError as exc:
+            parser.exit(1, f"error: {exc}\n")
     else:
         if len(args.decision) != 3:
             parser.error("Expected TICKET HOST and UNIT, CONTAINER_ID or RESOURCE_VERSION")
