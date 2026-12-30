@@ -8,4 +8,4 @@ labels: bug
 
 **Steps to reproduce** (please use the simulation if you can, and never paste real host names, addresses, keys or logs)
 
-**Versions:** Python, operating system, MCP client, browser
+**Versions:** SSH AI Mirror (`python mirror.py --version`), Python, operating system, MCP client, browser
