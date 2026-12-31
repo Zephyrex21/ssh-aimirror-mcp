@@ -1,4 +1,6 @@
 import asyncio
+from contextlib import redirect_stderr
+import io
 import json
 import os
 from pathlib import Path
@@ -8,6 +10,7 @@ import tempfile
 import unittest
 from unittest.mock import patch
 
+import mirror
 from mirror import Mirror
 
 
@@ -35,6 +38,30 @@ class Tests(unittest.TestCase):
         self.assertEqual(result.stdout, "0.1.0\n")
         self.assertEqual(result.stderr, "")
         self.assertFalse(state.exists())
+
+    def test_long_running_modes_stop_cleanly_on_interrupt(self):
+        for args, mode in [
+            (["monitor"], "monitor"),
+            (["dashboard"], "dashboard"),
+            (["sso-dashboard", "--config", "hosts.json", "--sso-policy", "sso.json"], "dashboard"),
+        ]:
+            with self.subTest(args=args), patch("mirror.Mirror") as engine, patch("web.dashboard") as dashboard:
+                action = engine.return_value.monitor if mode == "monitor" else dashboard
+                action.side_effect = KeyboardInterrupt
+                stderr = io.StringIO()
+                with redirect_stderr(stderr), self.assertRaises(SystemExit) as stopped:
+                    mirror.main(args)
+                self.assertEqual(stopped.exception.code, 130)
+                self.assertEqual(stderr.getvalue(), "Stopped.\n")
+                action.assert_called_once()
+
+    def test_long_running_modes_do_not_swallow_unexpected_errors(self):
+        for mode in ("monitor", "dashboard"):
+            with self.subTest(mode=mode), patch("mirror.Mirror") as engine, patch("web.dashboard") as dashboard:
+                action = engine.return_value.monitor if mode == "monitor" else dashboard
+                action.side_effect = RuntimeError("unexpected")
+                with self.assertRaisesRegex(RuntimeError, "unexpected"):
+                    mirror.main([mode])
 
     def test_policy(self):
         with self.assertRaises(ValueError):

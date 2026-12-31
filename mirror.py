@@ -539,7 +539,7 @@ def serve(engine=None, *, remote=None):
     app.run()
 
 
-if __name__ == "__main__":
+def main(argv=None):
     parser = argparse.ArgumentParser()
     parser.add_argument("--version", action="version", version="0.1.0")
     parser.add_argument("mode", choices=["sso-dashboard", "approve-rollback", "deny-rollback", "approve-start", "deny-start", "monitor", "scan", "mcp", "dashboard", "approve", "deny"])
@@ -549,7 +549,7 @@ if __name__ == "__main__":
     parser.add_argument("--interval", type=int, default=60)
     parser.add_argument("--containers", action="store_true")
     parser.add_argument("--sso-policy", type=Path)
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     if args.mode == "sso-dashboard" and (not args.config or not args.sso_policy):
         parser.error("sso-dashboard requires --config and --sso-policy")
     if args.sso_policy and args.mode != "sso-dashboard":
@@ -560,13 +560,18 @@ if __name__ == "__main__":
     elif args.mode == "scan":
         print(json.dumps(engine.scan(args.containers)))
     elif args.mode == "monitor":
-        engine.monitor(args.interval, args.containers)
+        try:
+            engine.monitor(args.interval, args.containers)
+        except KeyboardInterrupt:
+            parser.exit(130, "Stopped.\n")
     elif args.mode in ("dashboard", "sso-dashboard"):
         from web import PortInUseError, dashboard
         try:
             dashboard(engine, args.port, args.sso_policy)
         except PortInUseError as exc:
             parser.exit(1, f"error: {exc}\n")
+        except KeyboardInterrupt:
+            parser.exit(130, "Stopped.\n")
     else:
         if len(args.decision) != 3:
             parser.error("Expected TICKET HOST and UNIT, CONTAINER_ID or RESOURCE_VERSION")
@@ -578,3 +583,7 @@ if __name__ == "__main__":
             print(engine.decide_start(*args.decision, approve=args.mode == "approve-start"))
         else:
             print(engine.decide(*args.decision, approve=args.mode == "approve"))
+
+
+if __name__ == "__main__":
+    main()
