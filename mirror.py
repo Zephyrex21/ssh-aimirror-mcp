@@ -54,23 +54,36 @@ def valid_target(target):
                     for value in target.values()))
 
 
+class UserInputError(ValueError):
+    """An expected error in operator input, not a programming failure."""
+
+
 class Mirror:
     def __init__(self, config=None, root=STATE):
         self.demo = config is None
-        self.hosts = ({h: {"service": "shop.service", "restart": True, "container": h, "expected_image": DEMO_IMAGE} for h in DEMO}
-                      if self.demo else json.loads(Path(config).read_text()))
+        if self.demo:
+            self.hosts = {h: {"service": "shop.service", "restart": True, "container": h, "expected_image": DEMO_IMAGE} for h in DEMO}
+        else:
+            try:
+                self.hosts = json.loads(Path(config).read_text())
+            except (OSError, UnicodeError) as exc:
+                raise UserInputError(f"Cannot read host configuration: {str(config)!r}") from exc
+            except json.JSONDecodeError as exc:
+                raise UserInputError(
+                    f"Invalid host configuration JSON at line {exc.lineno}, column {exc.colno}"
+                ) from exc
         if not isinstance(self.hosts, dict) or not self.hosts:
-            raise ValueError("Expected a host map")
+            raise UserInputError("Expected a host map")
         if self.demo:
             self.hosts["edge"]["depends_on"] = ["checkout"]
             self.hosts["checkout"]["depends_on"] = ["ledger"]
         for index, (host, spec) in enumerate(self.hosts.items(), 1):
             if not re.fullmatch(NAME, host):
-                raise ValueError(f"Invalid host policy: host entry {index}, alias")
+                raise UserInputError(f"Invalid host policy: host entry {index}, alias")
 
             def invalid(field):
                 # Only the validated alias and fixed field names are reported.
-                raise ValueError(f"Invalid host policy: {host}, {field}")
+                raise UserInputError(f"Invalid host policy: {host}, {field}")
 
             if not isinstance(spec, dict):
                 invalid("policy")
@@ -195,7 +208,7 @@ class Mirror:
 
     def monitor(self, interval, containers=False):
         if interval < 30:
-            raise ValueError("Minimum delay is 30 seconds")
+            raise UserInputError("Minimum delay is 30 seconds")
         while True:
             print(json.dumps(self.scan(containers)), flush=True)
             time.sleep(interval)
@@ -405,11 +418,11 @@ class Mirror:
         if (not row or row[1:] != (host, ident) or not 0 <= time.time()-row[0] < 300
                 or not self.hosts.get(host, {}).get("allow_start") or self.demo
                 or not re.fullmatch("[a-f0-9]{64}", ident)):
-            raise ValueError("Invalid or expired start request")
+            raise UserInputError("Invalid or expired start request")
         try:
             self.record(host, "approved" if approve else "denied", ident, ticket)
         except sqlite3.IntegrityError:
-            raise ValueError("Already decided") from None
+            raise UserInputError("Already decided") from None
         if not approve:
             return "denied"
         outcome = "cancelled"
@@ -442,11 +455,11 @@ class Mirror:
         if (not row or row[1:] != (host, service) or not 0 <= time.time()-row[0] < 300
                 or self.hosts.get(host, {}).get("restart") is not True
                 or service != self.hosts[host]["service"]):
-            raise ValueError("Invalid or expired request")
+            raise UserInputError("Invalid or expired request")
         try:
             self.record(host, "approved" if approve else "denied", service, ticket)
         except sqlite3.IntegrityError:
-            raise ValueError("Already decided") from None
+            raise UserInputError("Already decided") from None
         if not approve:
             return "denied"
         if self.check(host, "service") not in ("failed", "inactive"):
@@ -572,6 +585,13 @@ def main(argv=None):
         parser.error("sso-dashboard requires --config and --sso-policy")
     if args.sso_policy and args.mode != "sso-dashboard":
         parser.error("--sso-policy requires sso-dashboard")
+    try:
+        run_command(args, parser)
+    except UserInputError as exc:
+        parser.exit(1, f"error: {exc}\n")
+
+
+def run_command(args, parser):
     engine = Mirror(args.config)
     if args.mode == "mcp":
         serve(engine)

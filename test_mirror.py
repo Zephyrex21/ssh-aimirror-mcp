@@ -39,6 +39,33 @@ class Tests(unittest.TestCase):
         self.assertEqual(result.stderr, "")
         self.assertFalse(state.exists())
 
+    def test_cli_user_errors_are_short(self):
+        config = self.root / "invalid.json"
+        config.write_text("{")
+        cases = [
+            (["monitor", "--interval", "5"], "Minimum delay is 30 seconds"),
+            (["approve", "abc", "checkout", "shop.service"], "Invalid or expired request"),
+            (["scan", "--config", str(self.root / "missing.json")], "Cannot read host configuration"),
+            (["scan", "--config", str(config)], "Invalid host configuration JSON"),
+        ]
+        for args, message in cases:
+            with self.subTest(args=args):
+                result = subprocess.run(
+                    [sys.executable, str(Path(__file__).with_name("mirror.py")), *args],
+                    env={**os.environ, "MIRROR_HOME": str(self.root / "cli-state")},
+                    capture_output=True, text=True, check=False,
+                )
+                self.assertNotEqual(result.returncode, 0)
+                self.assertEqual(result.stdout, "")
+                self.assertEqual(len(result.stderr.splitlines()), 1, result.stderr)
+                self.assertIn(message, result.stderr)
+
+    def test_cli_does_not_swallow_programming_value_errors(self):
+        with patch("mirror.Mirror") as engine:
+            engine.return_value.monitor.side_effect = ValueError("unexpected")
+            with self.assertRaisesRegex(ValueError, "unexpected"):
+                mirror.main(["monitor"])
+
     def test_long_running_modes_stop_cleanly_on_interrupt(self):
         for args, mode in [
             (["monitor"], "monitor"),
