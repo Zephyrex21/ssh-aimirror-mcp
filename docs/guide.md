@@ -3,6 +3,7 @@
 How to use SSH AI Mirror with real hosts. Start with the [README](../README.md) and read the [security boundaries](../SECURITY.md) first. [Team mode](../TEAM.md) has its own page.
 
 - [Observe a staging host](#observe-a-staging-host)
+- [Every field of hosts.json](#every-field-of-hostsjson)
 - [Review a recovery](#review-a-recovery)
 - [Continuous monitoring](#continuous-monitoring)
 - [Inspect hosts and receive local alerts](#inspect-hosts-and-receive-local-alerts)
@@ -23,6 +24,56 @@ How to use SSH AI Mirror with real hosts. Start with the [README](../README.md) 
 4. Ask for inventory first and confirm demo is false. Then investigate the alias. Unavailable means the command failed or returned an unsupported value. It does not indicate a healthy service.
 
 Only Linux hosts with systemd are supported. Docker count is optional. Never grant Docker socket access just for this metric.
+
+## Every field of hosts.json
+
+`hosts.json` is one object. Each key is a host alias — the OpenSSH alias from
+[Observe a staging host](#observe-a-staging-host) — and each value is that
+host's policy. A policy may use only the nine fields below; any other field
+is rejected when the file is loaded, with the host and field named. Only
+`service` is required.
+
+| Field | What it does | Required | Default | Needs |
+|---|---|---|---|---|
+| `service` | The exact systemd unit that is read, and the only unit a recovery may restart. Must end in `.service`. | Yes | — | — |
+| `restart` | Allows a reviewed recovery to restart `service`. Leave it off until the trial in [Review a recovery](#review-a-recovery). | No | `false` | — |
+| `container` | The exact Docker container name checked by [Check a Docker release](#check-a-docker-release). | No | — | `expected_image` |
+| `expected_image` | The expected local image ID of `container`, as `sha256:` plus 64 lowercase hex characters. Not a tag or a registry digest. | No | — | `container` |
+| `allow_start` | Allows a reviewed start of a stopped `container`, as in [Reviewed Docker start](#reviewed-docker-start-experimental). | No | `false` | `container` (and so `expected_image`) when `true` |
+| `kubernetes` | The Deployment read by [Investigate a release](#investigate-a-release): an object with exactly `context`, `namespace` and `deployment`, each a lowercase DNS label. | No | — | — |
+| `depends_on` | Aliases this host depends on, for [Trace a dependency failure](#trace-a-dependency-failure). Each entry must be another configured alias, listed once; a host cannot depend on itself. | No | `[]` | The named aliases, configured in the same file |
+| `rollback` | The pinned Deployment image change of [Controlled Kubernetes image rollback](#controlled-kubernetes-image-rollback): an object with exactly `uid`, `container`, `current` and `previous`. `current` and `previous` are digests of the same image (`name@sha256:…`) and must differ. | No | — | `kubernetes` |
+| `cloud` | The VM read by [Optional cloud VM status](#optional-cloud-vm-status): an object with `provider` (`aws`, `azure` or `gcp`) plus exactly that provider's fields — `profile`, `region`, `instance` for AWS; `subscription`, `group`, `instance` for Azure; `project`, `zone`, `instance` for GCP. | No | — | — |
+
+One complete example, with invented names. The second host is the one the
+first depends on:
+
+```json
+{
+  "shop-staging": {
+    "service": "shop.service",
+    "restart": false,
+    "container": "shop-api",
+    "expected_image": "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "allow_start": false,
+    "kubernetes": {"context": "staging", "namespace": "shop", "deployment": "checkout"},
+    "depends_on": ["ledger-staging"],
+    "rollback": {
+      "uid": "12345678-1234-1234-1234-123456789abc",
+      "container": "checkout",
+      "current": "example.invalid/shop@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "previous": "example.invalid/shop@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    },
+    "cloud": {"provider": "aws", "profile": "stage", "region": "ap-south-1", "instance": "i-0123456789abcdef0"}
+  },
+  "ledger-staging": {"service": "ledger.service"}
+}
+```
+
+Start it the usual way, with `python mirror.py dashboard --config hosts.json`.
+The optional fields only take effect in their own sections above: setting
+`container`, `kubernetes`, `rollback` or `cloud` does not by itself grant any
+access or start any polling.
 
 ## Review a recovery
 
