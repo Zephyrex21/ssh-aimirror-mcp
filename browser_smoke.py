@@ -1,8 +1,17 @@
 from playwright.sync_api import sync_playwright
-import os, sys, subprocess, tempfile
+import os, sys, socket, subprocess, tempfile, time
 with tempfile.TemporaryDirectory() as d:
  p=subprocess.Popen([sys.executable,'mirror.py','dashboard'],env=dict(os.environ,MIRROR_HOME=d))
  try:
+  # The dashboard needs a moment to start. Give up after 15 seconds, or when it has ended.
+  deadline=time.monotonic()+15
+  while True:
+   try:
+    socket.create_connection(('127.0.0.1',8787),1).close()
+    break
+   except OSError:
+    if p.poll() is not None or time.monotonic()>deadline: raise
+    time.sleep(.1)
   with sync_playwright() as w:
    b=w.chromium.launch()
    t=b.new_page()
