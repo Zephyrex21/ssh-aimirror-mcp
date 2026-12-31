@@ -143,6 +143,22 @@ function topology(hosts, rows) {
   el('trace').textContent = 'Possible impact if '+root+' fails · '+(affected.join(', ') || 'no configured callers')+
     '   /   Recent failed or inactive dependencies · '+(failing.join(', ') || 'none observed')
 }
+function filterFleet() {
+  const cards = [...el('fleet').querySelectorAll('article')]
+  const enabled = cards.length > 6
+  el('hostSearchRow').hidden = !enabled
+  const query = enabled ? el('hostSearch').value.trim().toLowerCase() : ''
+  let matches = 0
+  for (const card of cards) {
+    card.hidden = !card.dataset.host.toLowerCase().includes(query)
+    if (!card.hidden) matches++
+  }
+  const status = el('hostSearchStatus')
+  status.hidden = !enabled || matches !== 0
+  const message = status.hidden ? '' : 'No hosts match your search.'
+  if (status.textContent !== message) status.textContent = message
+}
+el('hostSearch').oninput = filterFleet
 function draw() {
   const {hosts, demo, events} = frozen || data
   const scrub = el('replay')
@@ -216,6 +232,7 @@ function draw() {
     el('fleet').append(card)
     if (focusHost === host) card.focus({preventScroll:true})
   }
+  filterFleet()
   el('actions').replaceChildren()
   if (demo && !frozen) {
     button('Scan fleet','scan')

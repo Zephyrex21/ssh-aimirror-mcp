@@ -73,3 +73,54 @@ with sync_playwright() as w:
     assert page.locator("article b").all_text_contents() == ["active"] * 3
     assert all(url.startswith("file:") for url in requests)
     browser.close()
+
+# Exercise large fleets in both the HTTP dashboard and the standalone demo.
+# The snapshots contain only invented hosts; no SSH or real network is needed.
+def fleet_snapshot(count):
+    names = ['edge', 'checkout', 'ledger', 'worker-a', 'worker-b', 'cache', 'queue'][:count]
+    return dict(hosts={name: {'service': name+'.service'} for name in names},
+                latest={name: {} for name in names}, demo=False, events=[], incidents=[])
+
+
+def check_host_search(page):
+    search = page.locator('#hostSearch')
+    assert search.is_visible()
+    search.fill('WORKER')
+    assert page.locator('#fleet article:visible strong').all_text_contents() == ['worker-a', 'worker-b']
+    page.evaluate('draw()')  # The same redraw used for periodic updates.
+    assert search.input_value() == 'WORKER'
+    assert search.evaluate('(input) => input === document.activeElement')
+    assert page.locator('#fleet article:visible strong').all_text_contents() == ['worker-a', 'worker-b']
+    search.fill('missing')
+    assert page.locator('#fleet article:visible').count() == 0
+    assert page.locator('#hostSearchStatus').inner_text() == 'No hosts match your search.'
+    search.fill('')
+    assert page.locator('#fleet article:visible').count() == 7
+    assert page.locator('#hostSearchStatus').is_hidden()
+
+
+with sync_playwright() as w:
+    browser = w.chromium.launch()
+    page = browser.new_page()
+    page.set_default_timeout(4000)
+    page.route('http://mirror.test/', lambda route: route.fulfill(path='index.html', content_type='text/html'))
+    page.route('http://mirror.test/app.js', lambda route: route.fulfill(path='app.js', content_type='application/javascript'))
+    snapshot = fleet_snapshot(6)
+    page.route('http://mirror.test/state', lambda route: route.fulfill(json=snapshot))
+    page.goto('http://mirror.test/')
+    page.locator('#fleet article').first.wait_for()
+    assert page.locator('#hostSearch').is_hidden()
+    snapshot = fleet_snapshot(7)
+    page.reload()
+    page.locator('#hostSearch').wait_for()
+    check_host_search(page)
+
+    # Use the very same rendered script embedded by build_demo.py.
+    page = browser.new_page(offline=True)
+    page.goto(Path('docs/index.html').resolve().as_uri())
+    assert page.locator('#hostSearch').is_hidden()
+    page.evaluate('(snapshot) => { offline.read = () => snapshot; data = offline.read(); draw() }',
+                  fleet_snapshot(7))
+    check_host_search(page)
+    browser.close()
+    print('Host search passed in live and offline dashboards')
