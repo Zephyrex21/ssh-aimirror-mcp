@@ -11,7 +11,7 @@ import unittest
 from unittest.mock import patch
 
 import mirror
-from mirror import Mirror
+from mirror import DEMO_IMAGE, Mirror
 
 
 class Tests(unittest.TestCase):
@@ -62,6 +62,42 @@ class Tests(unittest.TestCase):
                 action.side_effect = RuntimeError("unexpected")
                 with self.assertRaisesRegex(RuntimeError, "unexpected"):
                     mirror.main([mode])
+
+    def test_invalid_host_policy_identifies_field_without_values(self):
+        private = "private-value-that-must-not-appear"
+        valid = {"service": "shop.service"}
+        cases = [
+            ({"service": private}, "service"),
+            ({"service": None}, "service"),
+            ({**valid, "restart": private}, "restart"),
+            ({**valid, "allow_start": True}, "allow_start"),
+            ({**valid, "container": private}, "expected_image"),
+            ({**valid, "expected_image": private}, "container"),
+            ({**valid, "container": [], "expected_image": DEMO_IMAGE}, "container"),
+            ({**valid, "container": "shop", "expected_image": private}, "expected_image"),
+            ({**valid, "cloud": {"provider": private}}, "cloud"),
+            ({**valid, "rollback": private}, "rollback"),
+            ({**valid, "kubernetes": private}, "kubernetes"),
+            ({**valid, "depends_on": [private]}, "depends_on"),
+            ({**valid, "unknown": private}, "unknown field"),
+            (private, "policy"),
+        ]
+        config = self.root / "hosts.json"
+        for spec, field in cases:
+            with self.subTest(field=field, spec=spec):
+                config.write_text(json.dumps({"web": valid, "db": spec}))
+                with self.assertRaises(ValueError) as error:
+                    Mirror(config, self.root)
+                message = str(error.exception)
+                self.assertIn("db", message)
+                self.assertIn(field, message)
+                self.assertNotIn(private, message)
+
+        config.write_text(json.dumps({"invalid alias " + private: valid}))
+        with self.assertRaises(ValueError) as error:
+            Mirror(config, self.root)
+        self.assertIn("alias", str(error.exception))
+        self.assertNotIn(private, str(error.exception))
 
     def test_policy(self):
         with self.assertRaises(ValueError):
