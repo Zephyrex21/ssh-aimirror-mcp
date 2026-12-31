@@ -64,27 +64,45 @@ class Mirror:
         if self.demo:
             self.hosts["edge"]["depends_on"] = ["checkout"]
             self.hosts["checkout"]["depends_on"] = ["ledger"]
-        for host, spec in self.hosts.items():
-            if (not re.fullmatch(NAME, host) or not isinstance(spec, dict)
-                    or set(spec) - {"service", "restart", "container", "expected_image",
-                                       "allow_start", "kubernetes", "depends_on", "rollback", "cloud"}
-                    or ("cloud" in spec and not cloud_vm.valid(spec["cloud"]))
-                    or ("rollback" in spec and ("kubernetes" not in spec or not rollback.valid(spec["rollback"])))
-                    or type(spec.get("allow_start", False)) is not bool
-                    or (spec.get("allow_start") and "container" not in spec)
-                    or ("kubernetes" in spec and not valid_target(spec["kubernetes"]))
-                    or ("container" in spec) != ("expected_image" in spec)
-                    or ("container" in spec and (
-                        not re.fullmatch(NAME, spec["container"])
-                        or not re.fullmatch(r"sha256:[a-f0-9]{64}", spec["expected_image"])))
-                    or not re.fullmatch(NAME + r"\.service", spec.get("service", ""))
-                    or type(spec.get("restart", False)) is not bool):
-                raise ValueError("Invalid host policy")
+        for index, (host, spec) in enumerate(self.hosts.items(), 1):
+            if not re.fullmatch(NAME, host):
+                raise ValueError(f"Invalid host policy: host entry {index}, alias")
+
+            def invalid(field):
+                # Only the validated alias and fixed field names are reported.
+                raise ValueError(f"Invalid host policy: {host}, {field}")
+
+            if not isinstance(spec, dict):
+                invalid("policy")
+            if set(spec) - {"service", "restart", "container", "expected_image",
+                            "allow_start", "kubernetes", "depends_on", "rollback", "cloud"}:
+                invalid("unknown field")
+            if "cloud" in spec and not cloud_vm.valid(spec["cloud"]):
+                invalid("cloud")
+            if "rollback" in spec and ("kubernetes" not in spec or not rollback.valid(spec["rollback"])):
+                invalid("rollback")
+            if type(spec.get("allow_start", False)) is not bool or (spec.get("allow_start") and "container" not in spec):
+                invalid("allow_start")
+            if "kubernetes" in spec and not valid_target(spec["kubernetes"]):
+                invalid("kubernetes")
+            if "container" in spec and "expected_image" not in spec:
+                invalid("expected_image")
+            if "expected_image" in spec and "container" not in spec:
+                invalid("container")
+            if "container" in spec:
+                if not isinstance(spec["container"], str) or not re.fullmatch(NAME, spec["container"]):
+                    invalid("container")
+                if not isinstance(spec["expected_image"], str) or not re.fullmatch(r"sha256:[a-f0-9]{64}", spec["expected_image"]):
+                    invalid("expected_image")
+            if not isinstance(spec.get("service"), str) or not re.fullmatch(NAME + r"\.service", spec["service"]):
+                invalid("service")
+            if type(spec.get("restart", False)) is not bool:
+                invalid("restart")
             deps = spec.get("depends_on", [])
             if (not isinstance(deps, list)
                     or any(not isinstance(d, str) or d not in self.hosts or d == host for d in deps)
                     or len(deps) != len(set(deps))):
-                raise ValueError(f"Invalid dependencies for {host}")
+                invalid("depends_on")
         identity = json.dumps([self.demo, self.hosts], sort_keys=True)
         root.mkdir(mode=0o700, parents=True, exist_ok=True)
         self.path = root / (hashlib.sha256(identity.encode()).hexdigest() + ".db")
