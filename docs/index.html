@@ -22,6 +22,8 @@ li{display:grid;grid-template-columns:repeat(4,1fr);gap:10px;border-top:1px soli
 @media(max-width:600px){li{grid-template-columns:1fr 1fr}article{min-width:100%}}
 #hub{display:flex;justify-content:center;align-items:center;gap:14px;padding:15px;background:#111e30;border:1px solid #284458;border-radius:16px}
 #hub svg{width:52px;height:52px;flex:none}#hub em{color:#8ae2d6;font:13px monospace;overflow-wrap:anywhere}
+#hostSearchRow{margin-top:20px}#hostSearch{margin-left:8px;padding:8px;background:#101c2d;color:inherit;border:1px solid #31455e;border-radius:8px;font:inherit;max-width:100%}
+#hostSearchStatus{margin:12px 0 0}#fleet article[hidden]{display:none}
 #fleet{gap:0;align-items:stretch}article{margin:32px 5px 0;position:relative}
 article:before{content:"";position:absolute;top:-33px;left:50%;width:2px;height:32px;background:linear-gradient(#284458,var(--tone))}
 article.focus{border-color:var(--tone)}article.focus:after{content:"";position:absolute;left:calc(50% - 2px);top:-32px;border-radius:50%;width:6px;height:6px;background:var(--tone);animation:travel 1.7s infinite}
@@ -78,6 +80,8 @@ article{cursor:pointer}article.selected{outline:2px solid #86b9ff;outline-offset
 <div id="topology" hidden>
 <h2>Dependency map</h2><p>Arrows point from each caller to the service it uses. Select a host to follow its connections.</p>
 <div id="graph"></div><div id="trace" aria-live="polite"></div></div>
+<div id="hostSearchRow" hidden><label for="hostSearch">Find a host <input id="hostSearch" type="search" placeholder="Host name" aria-controls="fleet"></label></div>
+<p id="hostSearchStatus" role="status" hidden></p>
 <section id="fleet"></section><nav id="actions"></nav>
 <div id="detail" hidden><button id="close" style="float:right">Close</button><h2 id="alias"></h2>
 <p id="unit"></p><div id="metrics"></div><p id="note"></p></div>
@@ -284,6 +288,22 @@ function topology(hosts, rows) {
   el('trace').textContent = 'Possible impact if '+root+' fails · '+(affected.join(', ') || 'no configured callers')+
     '   /   Recent failed or inactive dependencies · '+(failing.join(', ') || 'none observed')
 }
+function filterFleet() {
+  const cards = [...el('fleet').querySelectorAll('article')]
+  const enabled = cards.length > 6
+  el('hostSearchRow').hidden = !enabled
+  const query = enabled ? el('hostSearch').value.trim().toLowerCase() : ''
+  let matches = 0
+  for (const card of cards) {
+    card.hidden = !card.dataset.host.toLowerCase().includes(query)
+    if (!card.hidden) matches++
+  }
+  const status = el('hostSearchStatus')
+  status.hidden = !enabled || matches !== 0
+  const message = status.hidden ? '' : 'No hosts match your search.'
+  if (status.textContent !== message) status.textContent = message
+}
+el('hostSearch').oninput = filterFleet
 function draw() {
   const {hosts, demo, events} = frozen || data
   const scrub = el('replay')
@@ -357,6 +377,7 @@ function draw() {
     el('fleet').append(card)
     if (focusHost === host) card.focus({preventScroll:true})
   }
+  filterFleet()
   el('actions').replaceChildren()
   if (demo && !frozen) {
     button('Scan fleet','scan')
