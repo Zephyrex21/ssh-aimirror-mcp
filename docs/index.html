@@ -178,6 +178,13 @@ function notifyChanges(snapshot) {
   previous = next
 }
 el('close').onclick = () => { selected = null; draw() }
+document.addEventListener('keydown', e => {
+  if (e.key !== 'Escape' || !selected) return
+  const host = selected
+  selected = null
+  draw()
+  ;[...el('fleet').querySelectorAll('article')].find(card => card.dataset.host === host)?.focus({preventScroll:true})
+})
 function details(host, spec, observation) {
   el('alias').textContent = host
   el('unit').textContent = spec.service + (spec.container ? ' · Docker / '+spec.container : '') +
