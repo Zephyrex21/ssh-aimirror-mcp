@@ -573,18 +573,21 @@ def serve(engine=None, *, remote=None):
 def main(argv=None):
     parser = argparse.ArgumentParser()
     parser.add_argument("--version", action="version", version="0.1.0")
-    parser.add_argument("mode", choices=["sso-dashboard", "approve-rollback", "deny-rollback", "approve-start", "deny-start", "monitor", "scan", "mcp", "dashboard", "approve", "deny"])
+    parser.add_argument("mode", choices=["sso-dashboard", "approve-rollback", "deny-rollback", "approve-start", "deny-start", "monitor", "scan", "incidents", "mcp", "dashboard", "approve", "deny"])
     parser.add_argument("decision", nargs="*")
     parser.add_argument("--config", type=Path)
     parser.add_argument("--port", type=int, default=8787)
     parser.add_argument("--interval", type=int, default=60)
     parser.add_argument("--containers", action="store_true")
     parser.add_argument("--sso-policy", type=Path)
+    parser.add_argument("--open", action="store_true", help="incidents: leave out the resolved ones")
     args = parser.parse_args(argv)
     if args.mode == "sso-dashboard" and (not args.config or not args.sso_policy):
         parser.error("sso-dashboard requires --config and --sso-policy")
     if args.sso_policy and args.mode != "sso-dashboard":
         parser.error("--sso-policy requires sso-dashboard")
+    if args.open and args.mode != "incidents":
+        parser.error("--open requires incidents")
     try:
         run_command(args, parser)
     except UserInputError as exc:
@@ -602,6 +605,10 @@ def run_command(args, parser):
             engine.monitor(args.interval, args.containers)
         except KeyboardInterrupt:
             parser.exit(130, "Stopped.\n")
+    elif args.mode == "incidents":
+        for incident in engine.incidents():
+            if incident["closed"] is None or not args.open:
+                print(json.dumps(incident))
     elif args.mode in ("dashboard", "sso-dashboard"):
         from web import PortInUseError, dashboard
         try:
