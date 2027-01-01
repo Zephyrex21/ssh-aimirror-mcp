@@ -188,6 +188,35 @@ class Tests(unittest.TestCase):
         self.assertEqual(self.m.scan(True)["edge"]["containers"], "3")
         self.assertEqual(self.m.incidents()[0]["samples"], 2)
 
+    def test_scan_selected_hosts(self):
+        self.assertEqual(list(self.m.scan(hosts=["ledger", "edge", "ledger"])), ["ledger", "edge"])
+        self.assertEqual({event["host"] for event in self.m.history()}, {"ledger", "edge"})
+        self.assertEqual(list(self.m.scan()), list(self.m.hosts))
+
+    def test_scan_unknown_host_contacts_no_host(self):
+        with patch.object(self.m, "check") as check:
+            with self.assertRaisesRegex(mirror.UserInputError, "Unknown host: 'nope'"):
+                self.m.scan(hosts=["edge", "nope"])
+        check.assert_not_called()
+
+    def test_scan_host_option(self):
+        def run(*args):
+            return subprocess.run(
+                [sys.executable, str(Path(__file__).with_name("mirror.py")), *args],
+                env={**os.environ, "MIRROR_HOME": str(self.root / "cli-state")},
+                capture_output=True, text=True, check=False,
+            )
+
+        result = run("scan", "--host", "checkout", "--host", "edge")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(list(json.loads(result.stdout)), ["checkout", "edge"])
+        result = run("scan", "--host", "checkout", "--host", "nope")
+        self.assertEqual((result.returncode, result.stdout), (1, ""))
+        self.assertEqual(result.stderr, "error: Unknown host: 'nope'\n")
+        result = run("monitor", "--host", "checkout")
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("--host requires scan", result.stderr)
+
     def test_incident_lifecycle(self):
         for value in ["89%", "90%", "94%", "unavailable"]:
             self.m.record("edge", "disk", value)
