@@ -192,7 +192,12 @@ class Mirror:
                         incidents=[dict(r) for r in db.execute("""SELECT * FROM incidents
                         ORDER BY closed IS NULL DESC, updated DESC, id DESC LIMIT 100""")])
 
-    def scan(self, containers=False):
+    def scan(self, containers=False, hosts=None):
+        """Check the given hosts, or every configured host."""
+        targets = list(dict.fromkeys(hosts or self.hosts))
+        for host in targets:
+            if host not in self.hosts:
+                raise UserInputError(f"Unknown host: {host!r}")
         metrics = ["service", "disk", "load"]
         if containers:
             metrics.append("containers")
@@ -204,7 +209,7 @@ class Mirror:
             return result
 
         with ThreadPoolExecutor(max_workers=4) as pool:
-            return dict(zip(self.hosts, pool.map(sample, self.hosts)))
+            return dict(zip(targets, pool.map(sample, targets)))
 
     def monitor(self, interval, containers=False):
         if interval < 30:
@@ -577,10 +582,14 @@ def main(argv=None):
     parser.add_argument("decision", nargs="*")
     parser.add_argument("--config", type=Path)
     parser.add_argument("--port", type=int, default=8787)
+    parser.add_argument("--host", action="append", metavar="ALIAS",
+                        help="scan: check only this host (can be repeated)")
     parser.add_argument("--interval", type=int, default=60)
     parser.add_argument("--containers", action="store_true")
     parser.add_argument("--sso-policy", type=Path)
     args = parser.parse_args(argv)
+    if args.host and args.mode != "scan":
+        parser.error("--host requires scan")
     if args.mode == "sso-dashboard" and (not args.config or not args.sso_policy):
         parser.error("sso-dashboard requires --config and --sso-policy")
     if args.sso_policy and args.mode != "sso-dashboard":
@@ -596,7 +605,7 @@ def run_command(args, parser):
     if args.mode == "mcp":
         serve(engine)
     elif args.mode == "scan":
-        print(json.dumps(engine.scan(args.containers)))
+        print(json.dumps(engine.scan(args.containers, args.host)))
     elif args.mode == "monitor":
         try:
             engine.monitor(args.interval, args.containers)

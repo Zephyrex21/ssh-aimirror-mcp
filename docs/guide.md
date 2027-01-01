@@ -97,7 +97,7 @@ python mirror.py dashboard --config hosts.json
 python mirror.py monitor --config hosts.json --interval 60
 ```
 
-For a single pass run `python mirror.py scan --config hosts.json`. Add `--containers` to include Docker counts. The monitor scans up to four hosts concurrently. Each host receives three sequential SSH diagnostics per cycle, plus one for optional Docker counts. The delay starts after the entire fleet finishes, with a minimum of 30 seconds. Use one monitor per configuration. Stop with Ctrl+C. No recovery requests or changes are initiated by monitoring.
+For a single pass run `python mirror.py scan --config hosts.json`. Add `--containers` to include Docker counts, or `--host shop-staging` to check only that host. You can repeat `--host`. The monitor scans up to four hosts concurrently. Each host receives three sequential SSH diagnostics per cycle, plus one for optional Docker counts. The delay starts after the entire fleet finishes, with a minimum of 30 seconds. Use one monitor per configuration. Stop with Ctrl+C. No recovery requests or changes are initiated by monitoring.
 
 ### Reading the map
 
