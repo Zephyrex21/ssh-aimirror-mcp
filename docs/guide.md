@@ -109,6 +109,7 @@ The wolf marks the observer. The highlighted link identifies the last diagnostic
 - Root disk utilization at or above 90% opens a disk incident. A reading below 90% closes it.
 - Unavailable observations do not open or close incidents. Look for unavailable values separately. Load and container counts are informational.
 - Repeated observations update the open incident. The dashboard and MCP incidents tool return up to 100 entries, open first. Tracking begins with new observations after upgrade.
+- In a terminal, `python mirror.py incidents --config hosts.json` prints the same entries, one JSON object per line. Add `--open` to leave out the resolved ones. It contacts no host and adds nothing to the history.
 - Replay uses only the 200 displayed events and hides the live incident panel. Sliding back to live restores the latest stored readings even for quiet hosts.
 
 The local SQLite database grows with every observation. Plan storage and archive offline before long monitoring sessions. Old entries are not deleted for you. The monitor itself sends no alerts. The page can show [browser alerts](#inspect-hosts-and-receive-local-alerts) while its tab is open.

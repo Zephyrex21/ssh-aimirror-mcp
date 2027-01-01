@@ -1,5 +1,5 @@
 import asyncio
-from contextlib import redirect_stderr
+from contextlib import redirect_stderr, redirect_stdout
 import io
 import json
 import os
@@ -199,6 +199,34 @@ class Tests(unittest.TestCase):
         self.assertIsNotNone(self.m.incidents()[0]["closed"])
         self.m.record("edge", "disk", "98%")
         self.assertEqual(len(self.m.incidents()), 2)
+
+    def test_incidents_command_only_reads(self):
+        live = self.live()
+        live.record("shop", "disk", "95%")
+        live.record("shop", "service", "failed")
+        live.record("shop", "disk", "40%")
+        history = live.history()
+
+        def incidents(*options):
+            out = io.StringIO()
+            with (patch.object(mirror.Mirror.__init__, "__defaults__", (None, self.root)),
+                  patch("mirror.ssh") as ssh, redirect_stdout(out)):
+                mirror.main(["incidents", "--config", str(self.root / "hosts.json"), *options])
+            ssh.assert_not_called()
+            return [json.loads(line) for line in out.getvalue().splitlines()]
+
+        # The resolved disk incident is the newer update, but the open one comes first.
+        self.assertEqual([(i["metric"], i["closed"] is None) for i in incidents()],
+                         [("service", True), ("disk", False)])
+        self.assertEqual([i["metric"] for i in incidents("--open")], ["service"])
+        self.assertEqual(live.history(), history)
+
+    def test_open_option_requires_incidents(self):
+        stderr = io.StringIO()
+        with redirect_stderr(stderr), self.assertRaises(SystemExit) as stopped:
+            mirror.main(["scan", "--open"])
+        self.assertEqual(stopped.exception.code, 2)
+        self.assertIn("--open requires incidents", stderr.getvalue())
 
     def test_snapshot_outlives_replay(self):
         self.m.check("checkout", "service")
